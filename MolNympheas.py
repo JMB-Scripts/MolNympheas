@@ -27,6 +27,7 @@ FEATURES
     - Compact colour tiles: click to apply, hover for Copy / Edit / More,
       right-click for every action, label showing where each colour was applied.
     - Colour-vision check (Machado 2009 simulation) and live contrast readout.
+    - Share card: the structure and its palette in one picture for social media.
     - Undo/Redo per tab, JSON / ASE / PyMOL / ChimeraX export.
 
 USAGE
@@ -83,6 +84,7 @@ VERSIONING:
     - ChimeraX bundle: Tools menu entry, `molnympheas` command, updates through the Toolshed.
     - PyMOL plugin: install MolNympheas.py with the Plugin Manager. It checks GitHub once a
       day at most and offers new versions. Nothing is installed without a click.
+    - Share card: a picture of the structure with its palette, ready to post.
     - The Render tab (PyMeraX) is hidden while it is being reworked.
     - MIT license.
 ==============================================================================
@@ -98,6 +100,7 @@ import os
 import re
 import shutil
 import ssl
+import tempfile
 import threading
 import time
 import urllib.error
@@ -311,6 +314,8 @@ QMenu::item {{ padding:6px 24px 6px 10px; border-radius:5px; }}
 QMenu::item:selected {{ background:{SURFACE}; color:{INK}; }}
 QMenu::item:disabled {{ color:{MUTED}; }}
 QMenu::separator {{ height:1px; background:{LINE}; margin:4px 2px; }}
+QDialog {{ background:{WIN}; }}
+QDialog QLabel, QDialog QCheckBox {{ color:{INK}; background:transparent; }}
 QToolTip {{ background:{INK}; color:{WIN}; border:0; padding:4px 6px; }}
 QScrollBar:vertical {{ background:transparent; width:8px; margin:2px; }}
 QScrollBar::handle:vertical {{ background:{LINE}; border-radius:3px; min-height:24px; }}
@@ -1473,13 +1478,14 @@ ICONS = {
     "minus": '<path d="M5 12h14"/>',
     "chev": '<path d="m6 9 6 6 6-6"/>',
     "help": '<circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.6-2.7 2.6"/><path d="M12 17h.01"/>',
+    "share": '<path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 15V3"/><path d="m8 7 4-4 4 4"/>',
     "left": '<path d="m15 6-6 6 6 6"/>',
     "right": '<path d="m9 6 6 6-6 6"/>',
     "x": '<path d="M18 6 6 18M6 6l12 12"/>',
 }
 GLYPHS = {"copy": "⧉", "check": "✓", "more": "⋯", "edit": "✎", "undo": "↶", "redo": "↷", "eye": "◉",
           "download": "⤓", "upload": "⤒", "refresh": "⟳", "swap": "⇄", "shuffle": "⤨", "paste": "⎘",
-          "plus": "+", "minus": "−", "chev": "▾", "help": "?", "left": "‹", "right": "›", "x": "✕"}
+          "plus": "+", "minus": "−", "chev": "▾", "help": "?", "share": "↗", "left": "‹", "right": "›", "x": "✕"}
 _ICON_CACHE = {}
 
 
@@ -2750,11 +2756,267 @@ class TrendGrid(QtWidgets.QWidget):
 
 
 # ==========================================
+# SHARE CARD (one picture: structure + palette)
+# ==========================================
+SHARE_SIZES = [("square", "Square · 1080 × 1080", 1080, 1080), ("wide", "Wide · 1600 × 900", 1600, 900)]
+SHARE_BACKS = [("scene", "As in the scene"), ("white", "White"), ("dark", "Dark")]
+
+
+def share_boxes(w, h):
+    """Rectangles of the card: picture, title, palette strip, bottom line."""
+    m = round(min(w, h) * 0.05)
+    line, strip, title = round(m * 0.8), round(m * 1.3), round(m * 1.1)
+    y_line = h - m - line
+    y_strip = y_line - round(m * 0.4) - strip
+    y_title = y_strip - round(m * 0.35) - title
+    return (QRectF(m, m, w - 2 * m, y_title - m * 1.4), QRectF(m, y_title, w - 2 * m, title),
+            QRectF(m, y_strip, w - 2 * m, strip), QRectF(m, y_line, w - 2 * m, line))
+
+
+def share_card(w, h, image, colors, title, palette, back, credit):
+    """Paint the card. image may be None: the palette then fills its place."""
+    out = QtGui.QImage(w, h, _e(QtGui.QImage, "Format", "Format_RGB32"))
+    bg = QtGui.QColor(back)
+    dark = 0.299 * bg.redF() + 0.587 * bg.greenF() + 0.114 * bg.blueF() < 0.5
+    ink, soft = QtGui.QColor("#FFFFFF" if dark else INK), QtGui.QColor("#BDB8CC" if dark else MUTED)
+    out.fill(bg)
+    pic, r_title, r_strip, r_line = share_boxes(w, h)
+    p = QtGui.QPainter(out)
+    p.setRenderHint(Antialias)
+    p.setRenderHint(SmoothPix)
+
+    def bars(r, radius):
+        path = QtGui.QPainterPath()
+        path.addRoundedRect(r, radius, radius)
+        p.save()
+        p.setClipPath(path)
+        seg = r.width() / len(colors)
+        for i, c in enumerate(colors):
+            p.fillRect(QRectF(r.left() + i * seg, r.top(), seg + 1, r.height()), QtGui.QColor(c))
+        p.restore()
+
+    def text(r, s, px, color, align, weight):
+        f = ui_font(round(px), weight)
+        p.setFont(f)
+        p.setPen(color)
+        p.drawText(r, align | AlignVCenter, QtGui.QFontMetrics(f).elidedText(s, ElideRight, int(r.width())))
+
+    if image is None:
+        bars(pic, r_strip.height() * 0.3)
+    else:
+        k = min(pic.width() / image.width(), pic.height() / image.height())
+        iw, ih = image.width() * k, image.height() * k
+        p.drawImage(QRectF(pic.center().x() - iw / 2, pic.center().y() - ih / 2, iw, ih), image)
+        bars(r_strip, r_strip.height() * 0.25)
+    text(r_title, title, r_title.height() * 0.78, ink, AlignLeft, WDemi)
+    half = r_line.width() * (0.62 if credit else 1.0)
+    text(QRectF(r_line.left(), r_line.top(), half, r_line.height()), palette, r_line.height() * 0.62, soft,
+         AlignLeft, WMedium)
+    if credit:
+        text(QRectF(r_line.left() + half, r_line.top(), r_line.width() - half, r_line.height()),
+             "made with MolNympheas", r_line.height() * 0.62, soft, AlignRight, WMedium)
+    p.end()
+    return out
+
+
+class ShareDialog(QtWidgets.QDialog):
+    """Stays open beside the structure, so the view can be turned and captured again."""
+
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.owner, self.image, self.card, self._shot = owner, None, None, None
+        self.setWindowTitle("Share card")
+        self.preview = QtWidgets.QLabel()
+        self.preview.setAlignment(AlignCenter)
+        self.preview.setFixedSize(500, 440)
+        self.preview.setStyleSheet(f"background:{SURFACE}; border-radius:10px;")
+        self.title = QtWidgets.QLineEdit()
+        self.title.setPlaceholderText("Name of the structure, PDB code")
+        self.palette_name = QtWidgets.QLineEdit()
+        self.palette_name.setPlaceholderText("Name of the palette")
+        self.size_box, self.back_box = QtWidgets.QComboBox(), QtWidgets.QComboBox()
+        for key, name, _, _ in SHARE_SIZES:
+            self.size_box.addItem(name, key)
+        for key, name in SHARE_BACKS:
+            self.back_box.addItem(name, key)
+        for x in (self.title, self.palette_name, self.size_box, self.back_box):
+            x.setProperty("cls", "fld")
+        self.ray = QtWidgets.QCheckBox("Ray-trace (sharper, can be slow)")
+        self.ray.setVisible(ENV == "pymol")
+        self.credit = QtWidgets.QCheckBox("Add “made with MolNympheas”")
+        self.credit.setChecked(prefs_read().get("share_credit", True) is not False)
+        self.shoot = mk_btn("Capture the view again", icon="refresh")
+        self.shoot.setVisible(ENV != "standalone")
+        pick = mk_btn("Use a picture…", icon="upload")
+        self.note = mk_label("", "hint", wrap=True)
+        self.note.setMinimumHeight(34)
+        save, copy_img, copy_txt = mk_btn("Save PNG…", icon="download"), mk_btn("Copy image", icon="copy"), \
+            mk_btn("Copy post text", icon="copy")
+        for b in (self.shoot, pick, save, copy_img, copy_txt):
+            b.setAutoDefault(False)
+        form = QtWidgets.QVBoxLayout()
+        form.setSpacing(6)
+        for name, x in (("Title", self.title), ("Palette", self.palette_name), ("Format", self.size_box),
+                        ("Background", self.back_box)):
+            form.addWidget(mk_label(name, "lbl"))
+            form.addWidget(x)
+        form.addSpacing(6)
+        for x in (self.credit, self.ray, self.shoot, pick, self.note):
+            form.addWidget(x)
+        form.addStretch(1)
+        for x in (save, copy_img, copy_txt):
+            form.addWidget(x)
+        lay = hbox(self.preview, margins=(16, 16, 16, 16), spacing=16)
+        lay.addLayout(form, 1)
+        self.setLayout(lay)
+
+        self.poll = QtCore.QTimer(self)
+        self.poll.timeout.connect(self._poll)
+        self.title.textChanged.connect(lambda _: self.redraw())
+        self.palette_name.textChanged.connect(lambda _: self.redraw())
+        self.back_box.currentIndexChanged.connect(lambda _: self.redraw())
+        self.size_box.currentIndexChanged.connect(lambda _: (self.redraw(), self.capture()))
+        self.ray.toggled.connect(lambda _: self.capture())
+        self.credit.toggled.connect(lambda on: (prefs_write(share_credit=bool(on)), self.redraw()))
+        self.shoot.clicked.connect(self.capture)
+        pick.clicked.connect(self.pick_image)
+        save.clicked.connect(self.save)
+        copy_img.clicked.connect(self.copy_image)
+        copy_txt.clicked.connect(lambda: self.copy_text())
+
+    def start(self):
+        """Fill in what is known, then take the picture."""
+        self.colors = list(self.owner.cur_pal())
+        self.title.setText(self.owner.structure_name())
+        self.palette_name.setText(self.owner.palette_label())
+        self.redraw()
+        self.show()
+        self.raise_()
+        self.capture()
+
+    def dims(self):
+        return SHARE_SIZES[max(0, self.size_box.currentIndex())][2:]
+
+    def back_color(self):
+        key = self.back_box.itemData(self.back_box.currentIndex())
+        if key == "scene" and self.image is not None:
+            c = self.image.pixelColor(0, 0)
+            if c.alpha() == 255:
+                return c.name()
+            if ENV == "pymol":  # a see-through picture: ask PyMOL for the colour behind it
+                try:
+                    return rgb_to_hex(*cmd.get_color_tuple(cmd.get("bg_rgb")))
+                except Exception:
+                    pass
+        return "#15131C" if key == "dark" else "#FFFFFF"
+
+    def redraw(self):
+        w, h = self.dims()
+        self.card = share_card(w, h, self.image, self.colors, self.title.text().strip(),
+                               self.palette_name.text().strip(), self.back_color(), self.credit.isChecked())
+        d = _dpr()
+        pm = QtGui.QPixmap.fromImage(self.card).scaled(
+            int((self.preview.width() - 20) * d), int((self.preview.height() - 20) * d),
+            _e(Qt, "AspectRatioMode", "KeepAspectRatio"), _e(Qt, "TransformationMode", "SmoothTransformation"))
+        pm.setDevicePixelRatio(d)
+        self.preview.setPixmap(pm)
+
+    # -- picture
+    def capture(self, *_):
+        if ENV == "standalone":
+            self.note.setText("Outside PyMOL and ChimeraX, use a picture of your structure.")
+            return
+        self._drop_shot()
+        r = share_boxes(*self.dims())[0]
+        w, h = int(r.width()), int(r.height())
+        folder = tempfile.mkdtemp(prefix="molnympheas_")
+        path = os.path.join(folder, "view.png")
+        self._shot = (path, time.time() + 15)
+        self.note.setText("Capturing the view…")
+        QtWidgets.QApplication.setOverrideCursor(_e(Qt, "CursorShape", "WaitCursor"))
+        try:
+            if ENV == "pymol":
+                cmd.png(path, width=w, height=h, ray=int(self.ray.isChecked()), quiet=1)
+            else:
+                run(chimerax_session(), f'save "{path}" width {w} height {h} supersample 3')
+        except Exception as e:
+            self._drop_shot()
+            self.note.setText(f"Could not capture the view: {esc(e)}")
+            return
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        self.poll.start(100)  # PyMOL may write the file only at its next redraw
+        self._poll()
+
+    def _poll(self):
+        if self._shot is None:
+            self.poll.stop()
+            return
+        path, limit = self._shot
+        img = QtGui.QImage(path) if os.path.exists(path) else None
+        if img is not None and not img.isNull():
+            self._drop_shot()
+            self.image = img
+            self.note.setText("")
+            self.redraw()
+        elif time.time() > limit:
+            self._drop_shot()
+            self.note.setText("The view could not be captured. Try Ray-trace, or use a picture." if ENV == "pymol"
+                              else "The view could not be captured. Use a picture instead.")
+
+    def _drop_shot(self):
+        self.poll.stop()
+        if self._shot is not None:
+            shutil.rmtree(os.path.dirname(self._shot[0]), ignore_errors=True)
+            self._shot = None
+
+    def done(self, r):
+        self._drop_shot()
+        super().done(r)
+
+    def pick_image(self):
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Picture of the structure", "",
+                                                        "Pictures (*.png *.jpg *.jpeg *.tif *.tiff)")
+        if not path:
+            return
+        img = QtGui.QImage(path)
+        if img.isNull():
+            self.note.setText("This file is not a picture that can be read.")
+            return
+        self._drop_shot()
+        self.image = img
+        self.note.setText("")
+        self.redraw()
+
+    # -- output
+    def save(self):
+        base = re.sub(r"[^\w-]+", "_", self.title.text()).strip("_") or "molnympheas"
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Save the card", f"{base}_card.png", "PNG (*.png)")
+        if not path:
+            return
+        if not path.lower().endswith(".png"):
+            path += ".png"
+        self.note.setText(f"Saved to {esc(path)}" if self.card.save(path, "PNG") else f"Could not write {esc(path)}")
+
+    def copy_image(self):
+        QtWidgets.QApplication.clipboard().setImage(self.card)
+        self.note.setText("Image copied. Paste it into your post.")
+
+    def copy_text(self):
+        pal = self.palette_name.text().strip()
+        QtWidgets.QApplication.clipboard().setText(
+            (self.title.text().strip() or "My structure") + (f", coloured with {pal}" if pal else "") +
+            f".\n\nMade with MolNympheas, a free palette picker for PyMOL and ChimeraX: https://github.com/{REPO}")
+        self.note.setText("Text copied. Add a sentence about your structure.")
+
+
+# ==========================================
 # HELP TEXTS
 # ==========================================
 _GEST = ("<p style='color:%s;font-size:11px;margin-top:6px'><b>On every colour:</b> click to apply to the target · "
          "hover for Copy / Edit / ⋯ · double-click to edit · right-click for all actions. "
-         "The pink name under a colour shows where you applied it.</p>") % MUTED
+         "The pink name under a colour shows where you applied it.<br>"
+         "<b>Share card</b> puts the structure and its palette in one picture, ready to post.</p>") % MUTED
 HELP = {
     "cmap": "<b>Colormaps</b><p>Takes evenly spaced colours from a scientific colormap. Use the Colours counter to choose how many.</p><ul>"
             "<li><b>Sequential</b>: values that only go up, such as B-factor, pLDDT or residue number.</li>"
@@ -2836,6 +3098,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.tr_fresh = set()
         self.trend_loaded.connect(self.on_trend_loaded)
         self.up_busy, self.release = False, None
+        self.share_dlg = None
         self.update_done.connect(self.on_update_done)
         self.pts = []
         self.assign = {}
@@ -2982,8 +3245,11 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         copy_all.clicked.connect(self.copy_all)
         self.export_btn = mk_ib("download", "Export palette")
         self.export_btn.clicked.connect(self.export_menu)
+        self.share_btn = mk_btn("Share card", icon="share")
+        self.share_btn.setToolTip("Make a picture of the structure with its palette, ready to post")
+        self.share_btn.clicked.connect(self.share)
         wl.addLayout(hbox(mk_label("Colours", "lbl"), stepper, None, self.undo_btn, self.redo_btn,
-                          mk_frame("vline"), self.cvd_btn, copy_all, self.export_btn, spacing=4))
+                          mk_frame("vline"), self.cvd_btn, copy_all, self.export_btn, 4, self.share_btn, spacing=4))
         self.tiles_host = QtWidgets.QWidget()
         self.tiles = FlowLayout(self.tiles_host, 8, 6)
         wl.addWidget(self.tiles_host)
@@ -4017,6 +4283,42 @@ class MolNympheasUI(QtWidgets.QMainWindow):
             self.up_busy = True
             self.say(f"Installing MolNympheas {esc(rel['version'])}…")
             self._in_background("install", lambda: install_release(rel, path), rel)
+
+    # --------------------------------------------------------- share card
+    def share(self):
+        if self.share_dlg is None:
+            self.share_dlg = ShareDialog(self)
+        self.share_dlg.start()
+
+    def structure_name(self):
+        """Name of the structure when there is no doubt about it."""
+        try:
+            if ENV == "pymol":
+                names = cmd.get_names("public_objects", enabled_only=1)
+            elif ENV == "chimerax":
+                names = [m.name for m in chimerax_session().models.list() if getattr(m, "chains", None) is not None]
+            else:
+                names = []
+        except Exception:
+            names = []
+        if len(names) != 1:
+            return ""
+        return f"PDB {names[0].upper()}" if re.fullmatch(r"[1-9][A-Za-z0-9]{3}", names[0]) else names[0]
+
+    def palette_label(self):
+        """Name of the palette on screen; empty once undo or edits made it something else."""
+        pal = self.cur_pal()
+        if self.tab == "trend":
+            it = self.tr["sel"]
+            if pal == trend_colors(it["colors"], self.n["trend"]):
+                return f"“{it['name']}”" + (f" by {it['by']}" if it["by"] else "")
+        elif self.tab == "cmap":
+            e = self.cat_by_name[self.cm["name"]]
+            if pal == cmap_colors(e, self.n["cmap"], self.cm["a"], self.cm["b"], self.cm["rev"]):
+                return e.name
+        elif self.tab == "harm" and pal == [p["hex"] for p in self.pts]:
+            return f"{RULE[self.hs['rule']][2]} harmony"
+        return ""
 
     # ------------------------------------------------------------ toolbar
     def copy_text(self, text, label=None):

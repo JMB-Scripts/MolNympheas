@@ -73,6 +73,7 @@ Trends
 Installable
     - ChimeraX bundle with a Tools menu entry and a `molnympheas` command.
     - PyMOL plugin that offers new versions.
+    - Share card: a picture of the structure with its palette, ready to post.
     - The Render tab (PyMeraX) is hidden while it is being reworked.
     - MIT license.
 
