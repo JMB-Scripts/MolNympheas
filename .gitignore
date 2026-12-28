@@ -1,0 +1,8 @@
+__pycache__/
+/dist/
+/chimerax_bundle/build/
+/chimerax_bundle/dist/
+/chimerax_bundle/*.egg-info/
+# copied from the repository root by the bundle builder
+/chimerax_bundle/src/MolNympheas.py
+/chimerax_bundle/src/LICENSE

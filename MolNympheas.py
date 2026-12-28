@@ -1,3 +1,7 @@
+# Version: 6.2.0
+# Author: JMB-Scripts
+# License: MIT
+# URL: https://github.com/JMB-Scripts/MolNympheas
 '''
 ==============================================================================
 MolNympheas: A Smart Color Palette Picker for ChimeraX & PyMOL
@@ -14,21 +18,20 @@ DESCRIPTION
 
 FEATURES
     - Universal Environment Detection (PyMOL / ChimeraX). (Thanks To Florian Chenavier)
-    - Five tabs:
+    - Four tabs:
         Colormaps : every Matplotlib colormap (+ cmcrameri / cmocean if installed),
                     grouped, searchable, with gradient previews, reverse and range.
         Harmony   : 33 rules in 4 families, hue wheel, perceptual (OKLCH) engine.
         Trends    : ready-made palettes from art, cinema, design and online communities.
         Custom    : free-form palette, edited colour by colour.
-        Render    : PyMeraX one-click rendering presets (PyMOL only).
     - Compact colour tiles: click to apply, hover for Copy / Edit / More,
       right-click for every action, label showing where each colour was applied.
     - Colour-vision check (Machado 2009 simulation) and live contrast readout.
     - Undo/Redo per tab, JSON / ASE / PyMOL / ChimeraX export.
 
 USAGE
-    In ChimeraX: open /path/to/MolNympheas-v6.py
-    In PyMOL:    run /path/to/MolNympheas-v6.py
+    In ChimeraX: open /path/to/MolNympheas.py
+    In PyMOL:    run /path/to/MolNympheas.py
     (Matplotlib is recommended: pip install matplotlib. Without it, a small
      built-in set of colormaps is used.)
 
@@ -75,6 +78,13 @@ VERSIONING:
       live and cached for a day. 771 palettes are built in and work offline: Met, MoMA,
       Wes Anderson, Studio Ghibli, graphic design, landscapes, Sanzo Wada, community.
     - Mood filter and "Surprise me".
+
+28-12-2026: V6.2.0 (Installable)
+    - ChimeraX bundle: Tools menu entry, `molnympheas` command, updates through the Toolshed.
+    - PyMOL plugin: install MolNympheas.py with the Plugin Manager. It checks GitHub once a
+      day at most and offers new versions. Nothing is installed without a click.
+    - The Render tab (PyMeraX) is hidden while it is being reworked.
+    - MIT license.
 ==============================================================================
 '''
 import sys
@@ -82,19 +92,27 @@ import json
 import math
 import random
 import struct
+import hashlib
 import importlib
 import os
 import re
+import shutil
 import ssl
 import threading
 import time
 import urllib.error
 import urllib.request
 
+# Not __version__: PyMOL's `run` executes this file inside the pymol module.
+APP_VERSION = "6.2.0"
+REPO = "JMB-Scripts/MolNympheas"
+RENDER_TAB = False  # PyMeraX is still in development: set to True to show the Render tab in PyMOL
+
 # ==========================================
 # ENVIRONMENT DETECTION
 # ==========================================
 ENV = "standalone"
+ENV_NAMES = {"pymol": "PyMOL", "chimerax": "ChimeraX"}
 try:
     import pymol
     from pymol import cmd
@@ -244,7 +262,9 @@ QFrame#mnCentral QLabel {{ color:{INK}; background:transparent; }}
 QLabel[cls="lbl"] {{ color:{MUTED}; font-size:10px; font-weight:600; }}
 QLabel[cls="hint"], QLabel[cls="cap"] {{ color:{MUTED}; }}
 QLabel[cls="cap"] {{ font-size:11px; }}
-QLabel[cls="env"] {{ color:{MUTED}; background:{SURFACE}; border-radius:9px; padding:2px 9px; font-size:11px; }}
+QPushButton[cls="env"] {{ border:0; color:{MUTED}; background:{SURFACE}; border-radius:9px; padding:2px 9px; font-size:11px; }}
+QPushButton[cls="env"]:hover {{ color:{INK}; }}
+QPushButton[cls="update"] {{ border:0; color:{ACCENT}; background:{ACCENT_SOFT}; border-radius:9px; padding:2px 9px; font-size:11px; font-weight:600; }}
 QLabel[cls="metric"] {{ background:{SURFACE}; border-radius:10px; padding:3px 9px; font-size:11px; }}
 QLabel[cls="msg"] {{ color:{MUTED}; font-size:12px; }}
 QLabel[cls="val"] {{ font-size:11px; }}
@@ -1209,16 +1229,16 @@ TREND_SOURCES = {
 }
 
 
-def _http_json(url):
+def _http_get(url, accept="application/json"):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; palette-viewer)",
-                                               "Accept": "application/json"})
+                                               "Accept": accept})
 
     def read(ctx=None):
         with urllib.request.urlopen(req, timeout=12, context=ctx) as r:
             raw = r.read(TREND_MAX_BYTES + 1)
         if len(raw) > TREND_MAX_BYTES:
             raise ValueError("answer too large")
-        return json.loads(raw.decode("utf-8", "replace"))
+        return raw
     try:
         return read()
     except urllib.error.URLError as e:
@@ -1230,6 +1250,10 @@ def _http_json(url):
         except ImportError:
             raise e
         return read(ssl.create_default_context(cafile=certifi.where()))
+
+
+def _http_json(url):
+    return json.loads(_http_get(url).decode("utf-8", "replace"))
 
 
 def trend_fetch(src):
@@ -1323,6 +1347,109 @@ def trend_colors(colors, n):
         out.append(oklch_to_hex(clamp(L + d, 0.12, 0.97), C * 0.9, h))
         k += 1
     return out
+
+
+# ==========================================
+# UPDATES (GitHub releases)
+# ==========================================
+RELEASES_API = f"https://api.github.com/repos/{REPO}/releases/latest"
+RELEASES_PAGE = f"https://github.com/{REPO}/releases/latest"
+ASSET_NAME = "MolNympheas.py"
+APP_MARK = "MolNympheas: A Smart Color Palette Picker"
+IN_BUNDLE = __name__.startswith("chimerax.")  # installed from the Toolshed, which handles updates itself
+
+
+def version_tuple(text):
+    """'V6.2.0' -> (6, 2). Trailing zeros are dropped so that 6.2 equals 6.2.0."""
+    m = re.search(r"\d+(?:\.\d+)*", text or "")
+    parts = [int(x) for x in m.group().split(".")] if m else []
+    while parts and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+def latest_release():
+    """The newest published release that carries the script, or None."""
+    data = json.loads(_http_get(RELEASES_API, "application/vnd.github+json").decode("utf-8"))
+    for a in data.get("assets") or []:
+        url = a.get("browser_download_url") or ""
+        if a.get("name") == ASSET_NAME and url.startswith(f"https://github.com/{REPO}/releases/download/"):
+            return {"version": str(data.get("tag_name") or "").lstrip("vV"), "url": url,
+                    "sha256": str(a.get("digest") or "").replace("sha256:", ""), "notes": str(data.get("body") or "")}
+    return None
+
+
+def _script_version(text):
+    """Version of a MolNympheas source text, or None when it is something else."""
+    m = re.search(r'^APP_VERSION = "([\d.]+)"', text, re.M)
+    return m.group(1) if m and APP_MARK in text[:4000] else None
+
+
+def own_file():
+    """The file an update may replace, or None.
+
+    After PyMOL's `run`, __file__ is PyMOL's own __init__.py and the script is in __script__. So the
+    content is checked too: only a copy of this very version is ever replaced, never a git checkout.
+    """
+    if IN_BUNDLE:
+        return None
+    g = globals()
+    for path in (g.get("__script__"), g.get("__file__")):
+        try:
+            path = os.path.abspath(path)
+            with open(path, encoding="utf-8") as f:
+                if _script_version(f.read()) != APP_VERSION:
+                    continue
+            folder = os.path.dirname(path)
+            if os.access(path, os.W_OK) and os.access(folder, os.W_OK) and \
+                    not os.path.exists(os.path.join(folder, ".git")):
+                return path
+        except (TypeError, OSError, UnicodeDecodeError):
+            continue
+    return None
+
+
+def install_release(rel, path):
+    """Download, verify, keep the old file as .bak, then swap in one step."""
+    raw = _http_get(rel["url"], "application/octet-stream")
+    if rel["sha256"] and hashlib.sha256(raw).hexdigest() != rel["sha256"]:
+        raise ValueError("the download is damaged (wrong checksum)")
+    text = raw.decode("utf-8")
+    if version_tuple(_script_version(text)) != version_tuple(rel["version"]):
+        raise ValueError("the download is not the announced version")
+    compile(text, ASSET_NAME, "exec")
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(raw)
+        shutil.copy2(path, path + ".bak")
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def _prefs_path():
+    return os.path.join(os.path.expanduser("~"), ".molnympheas", "settings.json")
+
+
+def prefs_read():
+    try:
+        with open(_prefs_path(), encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def prefs_write(**changes):
+    data = dict(prefs_read(), **changes)
+    try:
+        os.makedirs(os.path.dirname(_prefs_path()), exist_ok=True)
+        with open(_prefs_path(), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except OSError as e:
+        print(f"MolNympheas Warning: could not save the settings. {e}")
 
 
 # ==========================================
@@ -2681,11 +2808,12 @@ PRESETS = [("Surfaces · pastel", 0.12, 0.6), ("Cartoon · vivid", 0.0, 1.25), (
 class MolNympheasUI(QtWidgets.QMainWindow):
     TABS = ("cmap", "harm", "trend", "custom", "render")
     trend_loaded = Signal(str, object, str)
+    update_done = Signal(str, object, str, object)
 
     def __init__(self):
         super().__init__()
         self.setObjectName("mnRoot")
-        self.setWindowTitle(f"MolNympheas v6 — {ENV.capitalize() if ENV != 'chimerax' else 'ChimeraX'}")
+        self.setWindowTitle(f"MolNympheas {APP_VERSION} — {ENV_NAMES.get(ENV, 'Standalone')}")
         self.setStyleSheet(QSS + arrow_qss())
         self.setMinimumWidth(640)
 
@@ -2707,6 +2835,8 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.tr_busy = set()
         self.tr_fresh = set()
         self.trend_loaded.connect(self.on_trend_loaded)
+        self.up_busy, self.release = False, None
+        self.update_done.connect(self.on_update_done)
         self.pts = []
         self.assign = {}
         self._snap = None
@@ -2728,6 +2858,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.gen_trend(False)
         self.switch_tab("cmap")
         self.resize(760, 640)
+        QtCore.QTimer.singleShot(2000, self.auto_check_updates)
 
     # ------------------------------------------------------------------ build
     def _build(self):
@@ -2745,7 +2876,12 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.logo = Logo()
         title = QtWidgets.QLabel("MolNympheas")
         title.setFont(ui_font(15, WDemi))
-        env = mk_label({"pymol": "PyMOL", "chimerax": "ChimeraX"}.get(ENV, "Standalone"), "env")
+        self.env_btn = mk_btn(f"{ENV_NAMES.get(ENV, 'Standalone')} · {APP_VERSION}", "env")
+        self.env_btn.setToolTip("Version and updates")
+        self.env_btn.clicked.connect(self.about_menu)
+        self.update_btn = mk_btn("", "update")
+        self.update_btn.clicked.connect(self.offer_update)
+        self.update_btn.hide()
         self.target = TargetCombo(lambda: self.refresh_targets(quiet=True))
         self.target.setProperty("cls", "fld")
         self.target.setEditable(True)
@@ -2758,7 +2894,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.target.currentTextChanged.connect(lambda _: self.hint())
         ref = mk_ib("refresh", "Refresh objects and selections")
         ref.clicked.connect(lambda: self.refresh_targets(announce=True))
-        root.addLayout(hbox(self.logo, title, env, None, mk_label("Target", "lbl"), self.target, ref,
+        root.addLayout(hbox(self.logo, title, self.env_btn, self.update_btn, None, mk_label("Target", "lbl"), self.target, ref,
                             margins=(16, 12, 16, 10), spacing=8))
 
         # tabs + help
@@ -2774,7 +2910,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
             self.tab_group.addButton(b)
             tl.addWidget(b, 1)
             self.tab_btns[key] = b
-        if ENV == "chimerax":
+        if ENV == "chimerax" or not RENDER_TAB:
             self.tab_btns["render"].hide()
         self.help_btn = mk_ib("help", "Help for this tab", checkable=True, size=18)
         self.help_btn.toggled.connect(self.render_help)
@@ -3364,7 +3500,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
                 command = f"color {name}, {sele}"
             elif ENV == "chimerax":
                 command = f"color {sele} {hx}"
-                run(globals().get("session"), command)
+                run(chimerax_session(), command)
             else:
                 command = f"color {hx}, {sele}"
         except Exception as e:
@@ -3776,6 +3912,112 @@ class MolNympheasUI(QtWidgets.QMainWindow):
     def gen_trend(self, record=True, base=None):
         self.set_pal("trend", trend_colors(self.tr["sel"]["colors"], self.n["trend"]), record, base)
 
+    # -------------------------------------------------------------- updates
+    def about_menu(self):
+        m = QtWidgets.QMenu(self)
+        m.addAction(f"MolNympheas {APP_VERSION}").setEnabled(False)
+        m.addSeparator()
+        if IN_BUNDLE:
+            m.addAction("Updates come from the ChimeraX Toolshed").setEnabled(False)
+        else:
+            m.addAction("Check for updates now").triggered.connect(lambda: self.check_updates(manual=True))
+            auto = m.addAction("Check once a day")
+            auto.setCheckable(True)
+            auto.setChecked(prefs_read().get("check_updates", True) is not False)
+            auto.triggered.connect(lambda on: prefs_write(check_updates=bool(on)))
+        m.addSeparator()
+        m.addAction("Project page").triggered.connect(lambda: self.open_url(f"https://github.com/{REPO}"))
+        _exec(m, self.env_btn.mapToGlobal(QPoint(0, self.env_btn.height() + 4)))
+
+    def open_url(self, url):
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl(url))
+
+    def auto_check_updates(self):
+        prefs = prefs_read()
+        last = prefs.get("last_check", 0)
+        if IN_BUNDLE or prefs.get("check_updates", True) is False:
+            return
+        if isinstance(last, (int, float)) and 0 <= time.time() - last < 24 * 3600:
+            return
+        self.check_updates()
+
+    def check_updates(self, manual=False):
+        if self.up_busy:
+            return
+        self.up_busy = True
+        if manual:
+            self.say("Checking for updates…")
+        prefs_write(last_check=time.time())
+        self._in_background("check", latest_release, manual)
+
+    def _in_background(self, what, fn, extra):
+        def work():
+            res, err = None, ""
+            try:
+                res = fn()
+            except Exception as e:
+                err = str(e) or type(e).__name__
+            try:
+                self.update_done.emit(what, res, err, extra)
+            except RuntimeError:
+                pass  # the window was closed meanwhile
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_update_done(self, what, res, err, extra):
+        self.up_busy = False
+        if what == "install":
+            if err:
+                self.say(f"<span style='color:{BAD}'>Update failed, nothing was changed: {esc(err[:160])}</span>")
+                return
+            self.update_btn.hide()
+            QtWidgets.QMessageBox.information(
+                self, "MolNympheas", f"MolNympheas {extra['version']} is installed. Restart "
+                f"{ENV_NAMES[ENV] if ENV in ENV_NAMES else 'the program'} to use it.\n\n"
+                "The previous version is kept next to it as MolNympheas.py.bak.")
+            return
+        manual = extra
+        if err:
+            if manual:
+                self.say(f"<span style='color:{BAD}'>Could not check for updates: {esc(err[:160])}</span>")
+            return
+        if res is None or version_tuple(res["version"]) <= version_tuple(APP_VERSION):
+            if manual:
+                self.say(f"MolNympheas {APP_VERSION} is the latest version.")
+            return
+        if not manual and prefs_read().get("skip_version") == res["version"]:
+            return
+        self.release = res
+        self.update_btn.setText(f"Update to {res['version']}")
+        self.update_btn.show()
+        if manual:
+            self.offer_update()
+
+    def offer_update(self):
+        rel, path = self.release, own_file()
+        box = QtWidgets.QMessageBox(self)
+        box.setWindowTitle("MolNympheas")
+        box.setTextFormat(_e(Qt, "TextFormat", "PlainText"))
+        box.setText(f"MolNympheas {rel['version']} is available. You have {APP_VERSION}.")
+        notes = rel["notes"].strip()
+        info = notes[:600] + ("…" if len(notes) > 600 else "")
+        if path:
+            info += f"\n\nThis file will be replaced (a copy is kept):\n{path}"
+        box.setInformativeText(info.strip())
+        role = lambda n: _e(QtWidgets.QMessageBox, "ButtonRole", n)
+        go = box.addButton("Install" if path else "Open download page", role("AcceptRole"))
+        skip = box.addButton("Skip this version", role("DestructiveRole"))
+        box.addButton("Later", role("RejectRole"))
+        _exec(box)
+        if box.clickedButton() is skip:
+            prefs_write(skip_version=rel["version"])
+            self.update_btn.hide()
+        elif box.clickedButton() is go and not path:
+            self.open_url(RELEASES_PAGE)
+        elif box.clickedButton() is go and not self.up_busy:
+            self.up_busy = True
+            self.say(f"Installing MolNympheas {esc(rel['version'])}…")
+            self._in_background("install", lambda: install_release(rel, path), rel)
+
     # ------------------------------------------------------------ toolbar
     def copy_text(self, text, label=None):
         QtWidgets.QApplication.clipboard().setText(text)
@@ -3890,15 +4132,18 @@ def launch_app():
     if standalone:
         app = QtWidgets.QApplication(sys.argv)
     global main_window
-    main_window = MolNympheasUI()
-    app._molnym_window = main_window  # keep a reference so ChimeraX doesn't garbage-collect it
+    main_window = getattr(app, "_molnym_window", None)
+    if not isinstance(main_window, MolNympheasUI):  # none yet, or one from an older copy of this script
+        main_window = MolNympheasUI()
+        app._molnym_window = main_window  # keep a reference so ChimeraX doesn't garbage-collect it
     main_window.show()
     main_window.raise_()
     if standalone:
         sys.exit(_exec(app))
 
 
-if __name__ in ("__main__", "pymol") or ENV == "chimerax":
+# Opened as a script: show the window. Installed as a PyMOL plugin or ChimeraX bundle: wait for the menu.
+if __name__ in ("__main__", "pymol") or (ENV == "chimerax" and not IN_BUNDLE):
     launch_app()
 
 if ENV == "pymol":

@@ -68,7 +68,14 @@ Trends
       graphic design, landscapes, Sanzo Wada's 1930s colour combinations and community favourites.
     - Mood filter (pastel, vivid, dark, warm...) and "Surprise me". The eye icon shows any palette as colour-blind viewers see it.
  
-                   
+**V6.2.0**
+
+Installable
+    - ChimeraX bundle with a Tools menu entry and a `molnympheas` command.
+    - PyMOL plugin that offers new versions.
+    - The Render tab (PyMeraX) is hidden while it is being reworked.
+    - MIT license.
+
 ## ✨ Features
 * **Universal Cross-Compatibility:** Export your exact color scheme to a `.json` file in PyMOL and load it directly into ChimeraX (and vice versa)! The shared save format makes it effortless to keep your visual identity consistent across different software.
 * 
@@ -84,26 +91,32 @@ Trends
 * **Massive Library:** Comes with the standard BIDS/Google colormaps, plus a button to unlock 80+ additional [Matplotlib palettes](https://matplotlib.org/stable/users/explain/colors/colormaps.html).
 
 ## 📥 Installation
-* **Pymol**
-1. Download the `MolNympheas.py` file to your computer.
-2. Open PyMOL.
-3. In the PyMOL command line, run the script:
-   ```pymol
-   run /path/to/MolNympheas.py
 
-* NOTE :
-  For the first time with PyMol you might need to install matplotlib in PyMol.
-  To do so just type in the command line box at the bottom of the GUI (after "PyMol>") 
+### PyMOL
+1. Download `MolNympheas.py` from the [latest release](https://github.com/JMB-Scripts/MolNympheas/releases/latest).
+2. In PyMOL, open **Plugin > Plugin Manager > Install New Plugin > Choose file...** and select it.
+3. Start it from the **Plugin** menu: **MolNympheas**.
 
-   ```pymol
-   pip install matplotlib
-     
-* **ChimeraX**
-1. Download the `MolNympheas.py` file to your computer.
-2. Open chimeraX
-3. In the chimeraX command line, run the script:
-   ```chimeraX
-   open /path/to/MolNympheas.py   
+To try it without installing, type `run /path/to/MolNympheas.py` in the PyMOL command line.
+
+Matplotlib is recommended. If it is missing, type `pip install matplotlib` in the PyMOL command line.
+
+### ChimeraX
+* **From the Toolshed** (once the bundle is published there): **Tools > More Tools...**, search for MolNympheas, click Install.
+* **From a file:** download the `.whl` file from the [latest release](https://github.com/JMB-Scripts/MolNympheas/releases/latest), then type `toolshed install /path/to/the_file.whl` in the ChimeraX command line.
+
+Start it from **Tools > Depiction > MolNympheas**, or type `molnympheas`.
+
+To try it without installing, type `open /path/to/MolNympheas.py`.
+
+### Updates
+* **ChimeraX** reports new versions of bundles installed from the Toolshed.
+* **PyMOL:** MolNympheas asks GitHub for the latest version once a day at most, and shows an **Update** button when there is one. Nothing is installed without your click, and the previous version is kept as `MolNympheas.py.bak`. Click the version number at the top of the window to check now or to turn the daily check off.
+
+### Publishing a new version (maintainers)
+1. Change the version in three places: the first line and `APP_VERSION` in `MolNympheas.py`, and `chimerax_bundle/pyproject.toml`.
+2. Publish a GitHub release tagged with that version, such as `V6.3.0`. The PyMOL and ChimeraX files are built and attached to it automatically. The build stops if the numbers disagree.
+3. Download the `.whl` file from the release and submit it on the [ChimeraX Toolshed](https://cxtoolshed.rbvi.ucsf.edu). The first submission is reviewed by the ChimeraX team.
 
 ## Usage
 * **Choose your palette**
@@ -136,4 +149,4 @@ It has been named in honor of Claude Monet's *Nymphéas* (Water Lilies) and his 
 * [nice-color-palettes](https://github.com/Experience-Monks/nice-color-palettes) (Jam3) and [dictionary-of-colour-combinations](https://github.com/mattdesl/dictionary-of-colour-combinations) (Matt DesLauriers, Dain M. Blodorn Kim), [MoMAColors](https://github.com/BlakeRMills/MoMAColors) and [MetBrewer](https://github.com/BlakeRMills/MetBrewer) (Blake R. Mills), [wesanderson](https://github.com/karthik/wesanderson) (Karthik Ram), [ghibli](https://github.com/ewenme/ghibli) (Ewen Henderson), [PNWColors](https://github.com/jakelawlor/PNWColors) (Jake Lawlor) and [chromotome](https://github.com/kgolid/chromotome) (Kjetil Midtgarden Golid), all MIT or CC0, for the palettes built into the Trends tab; [COLOURlovers](https://www.colourlovers.com) and [Lospec](https://lospec.com/palette-list) for the live ones.
 
 ## Licence
-Do whatever you want with the scripts and keep in mind that it has been code by a stupid biochemist (for that matter me).
+[MIT](LICENSE). In short: do whatever you want with the scripts, and keep in mind that they have been coded by a stupid biochemist (for that matter me).
