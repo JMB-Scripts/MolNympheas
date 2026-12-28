@@ -14,10 +14,11 @@ DESCRIPTION
 
 FEATURES
     - Universal Environment Detection (PyMOL / ChimeraX). (Thanks To Florian Chenavier)
-    - Four tabs:
+    - Five tabs:
         Colormaps : every Matplotlib colormap (+ cmcrameri / cmocean if installed),
                     grouped, searchable, with gradient previews, reverse and range.
         Harmony   : 33 rules in 4 families, hue wheel, perceptual (OKLCH) engine.
+        Trends    : ready-made palettes from art, cinema, design and online communities.
         Custom    : free-form palette, edited colour by colour.
         Render    : PyMeraX one-click rendering presets (PyMOL only).
     - Compact colour tiles: click to apply, hover for Copy / Edit / More,
@@ -68,6 +69,12 @@ VERSIONING:
       a label showing which target each colour was applied to.
     - Status bar with exact commands, live contrast readout, colour-vision popup.
     - Help panel for each tab. Exports to PyMOL (.pml) and ChimeraX (.cxc) scripts.
+
+28-12-2026: V6.1.0 (Trends)
+    - New Trends tab: browse palettes made by people. COLOURlovers and Lospec are read
+      live and cached for a day. 771 palettes are built in and work offline: Met, MoMA,
+      Wes Anderson, Studio Ghibli, graphic design, landscapes, Sanzo Wada, community.
+    - Mood filter and "Surprise me".
 ==============================================================================
 '''
 import sys
@@ -76,6 +83,13 @@ import math
 import random
 import struct
 import importlib
+import os
+import re
+import ssl
+import threading
+import time
+import urllib.error
+import urllib.request
 
 # ==========================================
 # ENVIRONMENT DETECTION
@@ -804,6 +818,514 @@ def cmap_preview(entry, rev=False, k=40):
 
 
 # ==========================================
+# TRENDS: ready-made palettes made by people
+# ==========================================
+# These open collections are bundled so that the tab works offline.
+# Public domain (CC0):
+#   MET_PALETTES  : MetBrewer, Blake R. Mills
+#   PNW_PALETTES  : PNWColors, Jake Lawlor
+# MIT licensed:
+#   MOMA_PALETTES : MoMAColors, Copyright (c) 2023 MoMAColors authors
+#   WES_PALETTES  : wesanderson, Copyright (c) 2022 Karthik Ram
+#   GHIBLI_PALETTES : ghibli, Copyright (c) 2020 Ewen Henderson
+#   CHROMOTOME_PALETTES : chromotome, Copyright (c) 2019 Kjetil Midtgarden Golid
+#   COMMUNITY_TOP : nice-color-palettes, Copyright (c) 2016 Jam3 (top palettes of COLOURlovers)
+#   WADA_*        : dictionary-of-colour-combinations, Copyright (c) 2020 Matt DesLauriers
+#                   (Sanzo Wada, 1883-1967; data first compiled by Dain M. Blodorn Kim)
+# Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+# documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+# the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+# to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above
+# copyright notice and this permission notice shall be included in all copies or substantial portions of the
+# Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+# LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+# SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+# OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+# DEALINGS IN THE SOFTWARE.
+COMMUNITY_TOP = (
+    "69D2E7-A7DBD8-E0E4CC-F38630-FA6900 FE4365-FC9D9A-F9CDAD-C8C8A9-83AF9B ECD078-D95B43-C02942-542437-53777A "
+    "556270-4ECDC4-C7F464-FF6B6B-C44D58 774F38-E08E79-F1D4AF-ECE5CE-C5E0DC E8DDCB-CDB380-036564-033649-031634 "
+    "490A3D-BD1550-E97F02-F8CA00-8A9B0F 594F4F-547980-45ADA8-9DE0AD-E5FCC2 00A0B0-6A4A3C-CC333F-EB6841-EDC951 "
+    "E94E77-D68189-C6A49A-C6E5D9-F4EAD5 3FB8AF-7FC7AF-DAD8A7-FF9E9D-FF3D7F D9CEB2-948C75-D5DED9-7A6A53-99B2B7 "
+    "FFFFFF-CBE86B-F2E9E1-1C140D-CBE86B EFFFCD-DCE9BE-555152-2E2633-99173C 343838-005F6B-008C9E-00B4CC-00DFFC "
+    "413E4A-73626E-B38184-F0B49E-F7E4BE FF4E50-FC913A-F9D423-EDE574-E1F5C4 99B898-FECEA8-FF847C-E84A5F-2A363B "
+    "655643-80BCA3-F6F7BD-E6AC27-BF4D28 00A8C6-40C0CB-F9F2E7-AEE239-8FBE00 351330-424254-64908A-E8CAA4-CC2A41 "
+    "554236-F77825-D3CE3D-F1EFA5-60B99A 5D4157-838689-A8CABA-CAD7B2-EBE3AA 8C2318-5E8C6A-88A65E-BFB35A-F2C45A "
+    "FAD089-FF9C5B-F5634A-ED303C-3B8183 FF4242-F4FAD2-D4EE5E-E1EDB9-F0F2EB F8B195-F67280-C06C84-6C5B7B-355C7D "
+    "D1E751-FFFFFF-000000-4DBCE9-26ADE4 1B676B-519548-88C425-BEF202-EAFDE6 5E412F-FCEBB6-78C0A8-F07818-F0A830 "
+    "BCBDAC-CFBE27-F27435-F02475-3B2D38 452632-91204D-E4844A-E8BF56-E2F7CE EEE6AB-C5BC8E-696758-45484B-36393B "
+    "F0D8A8-3D1C00-86B8B1-F2D694-FA2A00 2A044A-0B2E59-0D6759-7AB317-A0C55F F04155-FF823A-F2F26F-FFF7BD-95CFB7 "
+    "B9D7D9-668284-2A2829-493736-7B3B3B BBBB88-CCC68D-EEDD99-EEC290-EEAA88 B3CC57-ECF081-FFBE40-EF746F-AB3E5B "
+    "A3A948-EDB92E-F85931-CE1836-009989 300030-480048-601848-C04848-F07241 67917A-170409-B8AF03-CCBF82-E33258 "
+    "AAB3AB-C4CBB7-EBEFC9-EEE0B7-E8CAAF E8D5B7-0E2430-FC3A51-F5B349-E8D5B9 AB526B-BCA297-C5CEAE-F0E2A4-F4EBC3 "
+    "607848-789048-C0D860-F0F0D8-604848 B6D8C0-C8D9BF-DADABD-ECDBBC-FEDCBA A8E6CE-DCEDC2-FFD3B5-FFAAA6-FF8C94 "
+    "3E4147-FFFEDF-DFBA69-5A2E2E-2A2C31 FC354C-29221F-13747D-0ABFBC-FCF7C5 CC0C39-E6781E-C8CF02-F8FCC1-1693A7 "
+    "1C2130-028F76-B3E099-FFEAAD-D14334 A7C5BD-E5DDCB-EB7B59-CF4647-524656 DAD6CA-1BB0CE-4F8699-6A5E72-563444 "
+    "5C323E-A82743-E15E32-C0D23E-E5F04C EDEBE6-D6E1C7-94C7B6-403B33-D3643B FDF1CC-C6D6B8-987F69-E3AD40-FCD036 "
+    "230F2B-F21D41-EBEBBC-BCE3C5-82B3AE B9D3B0-81BDA4-B28774-F88F79-F6AA93 3A111C-574951-83988E-BCDEA5-E6F9BC "
+    "5E3929-CD8C52-B7D1A3-DEE8BE-FCF7D3 1C0113-6B0103-A30006-C21A01-F03C02 000000-9F111B-B11623-292C37-CCCCCC "
+    "382F32-FFEAF2-FCD9E5-FBC5D8-F1396D E3DFBA-C8D6BF-93CCC6-6CBDB5-1A1F1E F6F6F6-E8E8E8-333333-990100-B90504 "
+    "1B325F-9CC4E4-E9F2F9-3A89C9-F26C4F A1DBB2-FEE5AD-FACA66-F7A541-F45D4C C1B398-605951-FBEEC2-61A6AB-ACCEC0 "
+    "5E9FA3-DCD1B4-FAB87F-F87E7B-B05574 951F2B-F5F4D7-E0DFB1-A5A36C-535233 8DCCAD-988864-FEA6A2-F9D6AC-FFE9AF "
+    "2D2D29-215A6D-3CA2A2-92C7A3-DFECE6 413D3D-040004-C8FF00-FA023C-4B000F EFF3CD-B2D5BA-61ADA0-248F8D-605063 "
+    "FFEFD3-FFFEE4-D0ECEA-9FD6D2-8B7A5E CFFFDD-B4DEC1-5C5863-A85163-FF1F4C 9DC9AC-FFFEC7-F56218-FF9D2E-919167 "
+    "4E395D-827085-8EBE94-CCFC8E-DC5B3E A8A7A7-CC527A-E8175D-474747-363636 F8EDD1-D88A8A-474843-9D9D93-C5CFC6 "
+    "046D8B-309292-2FB8AC-93A42A-ECBE13 F38A8A-55443D-A0CAB5-CDE9CA-F1EDD0 A70267-F10C49-FB6B41-F6D86B-339194 "
+    "FF003C-FF8A00-FABE28-88C100-00C176 FFEDBF-F7803C-F54828-2E0D23-F8E4C1 4E4D4A-353432-94BA65-2790B0-2B4E72 "
+    "0CA5B0-4E3F30-FEFEEB-F8F4E4-A5B3AA 4D3B3B-DE6262-FFB88C-FFD0B3-F5E0D3 FFFBB7-A6F6AF-66B6AB-5B7C8D-4F2958 "
+    "EDF6EE-D1C089-B3204D-412E28-151101 9D7E79-CCAC95-9A947C-748B83-5B756C FCFEF5-E9FFE1-CDCFB7-D6E6C3-FAFBE3 "
+    "9CDDC8-BFD8AD-DDD9AB-F7AF63-633D2E 30261C-403831-36544F-1F5F61-0B8185 AAFF00-FFAA00-FF00AA-AA00FF-00AAFF "
+    "D1313D-E5625C-F9BF76-8EB2C5-615375 FFE181-EEE9E5-FAD3B2-FFBA7F-FF9C97 73C8A9-DEE1B6-E1B866-BD5532-373B44 "
+    "805841-DCF7F3-FFFCDD-FFD8D8-F5A2A2"
+)
+WADA_COLOURS = (
+    "F9C1CE F8B6BA E0B3B6 D1B0A7 B59392 F58E84 F6917E F48067 F37F94 F27291 D46D7A E2625E DA525D BB7125 C56127 "
+    "EB5324 E31F26 DD4027 C55347 AE5224 AB544D CB2F43 CC1236 C53C69 B73F74 B71F57 A94151 A84222 A62C37 AB2439 "
+    "A72144 7C4226 793327 82241F 7D133A 802626 642D5E 6D4145 F5ECC2 FFEFAE FBE6A0 EBD3A2 FDD4BD FCC79B EEB480 "
+    "FDC57E FDBF68 F3A257 EEA78C D8A37B C5A56E C59F6B C1C494 C2AE93 FFF200 F8ED43 FFDD00 CAB356 D6B43E E2B540 "
+    "FCB315 F99D1B F68C50 F37420 F15A30 D96629 C27544 C16B27 C19F2C BC892B B2B73E B09F36 96874D 8B835B 848061 "
+    "84875E 837E31 986F2D A36752 6B7140 806E4B 635A3A 71502F 644B1E 762C19 653514 4B3317 B5DECC B4CDC2 B7C2A9 "
+    "AFD472 C7D14F 87C540 A6A159 709390 6D7E77 8FA071 719470 648F7B 00B49B 00978D 00908A 489B6E 009465 819238 "
+    "1A7444 437742 555832 42533E 253122 BCE4E5 A7D4E4 A5C8D1 97ACC8 96D1AA 78CDD0 62C6BF 0093A5 00939B 099197 "
+    "5A82B3 006EB8 007190 005B8D 547076 004F46 1C4286 40456A 064F6E 12354E 1E0E3F 051230 112F2C B5B1D8 C0A9B3 "
+    "CA92A8 B984AF BF5892 9A72AA A36AA5 80719E 66629C 6450A1 84565B 70727C 8C4C62 704357 7A4456 713B4C 4F4086 "
+    "59256A 501345 4E1D4C FFFFFF B6BFC1 A2B0AD A1A39A 34454C 111314"
+)
+# one entry per combination of the book, as indices into WADA_COLOURS
+WADA_COMBOS = (
+    "65-117 61-129 13-39 50-150 106-128 7-131 63-88 66-133 36-140 66-73 41-155 50-119 13-145 9-40 100-133 33-111 "
+    "12-99 3-152 85-92 115-135 7-99 54-126 45-138 83-145 18-110 47-82 1-157 84-131 75-113 29-155 17-39 49-92 "
+    "13-157 8-154 4-28 68-87 27-150 105-126 22-123 14-70 73-115 59-149 1-139 101-120 42-55 63-158 18-134 24-123 "
+    "111-121 41-152 28-121 38-158 61-152 100-112 10-153 134-149 147-157 32-99 8-71 39-129 91-151 54-158 37-117 "
+    "139-141 68-115 58-79 120-129 4-54 156-158 13-107 29-49 38-111 82-96 87-119 111-127 39-156 12-128 44-116 "
+    "84-119 38-138 47-156 32-152 52-127 42-132 14-122 13-99 1-70 42-121 61-127 8-139 37-67 5-100 71-112 41-125 "
+    "32-130 59-76 1-18 84-127 39-117 72-140 2-126 41-67 66-152 28-38 2-97 122-130 56-74 8-27 39-108 31-86 39-90 "
+    "7-158 42-86 60-122 40-64 2-142 22-158 59-86 112-129 2-29 31-49-107 22-46-100 5-55-147 35-59-93 3-117-127 "
+    "41-59-126 45-98-141 1-116-138 56-69-113 13-28-149 13-65-118 38-47-71 33-71-99 8-138-150 38-106-113 "
+    "21-103-150 18-45-98 47-55-116 113-131-154 47-122-157 63-90-129 26-68-113 121-136-156 24-63-158 31-70-130 "
+    "69-81-105 9-33-87 58-60-117 58-63-132 42-70-88 38-61-128 18-32-112 8-60-70 22-54-121 15-100-131 58-114-149 "
+    "34-58-120 55-66-92 69-115-133 68-82-124 31-44-123 10-96-136 56-87-122 17-60-149 2-9-37 7-40-132 53-111-128 "
+    "55-128-145 1-39-156 24-60-150 35-61-88 66-122-150 55-84-87 1-134-147 44-52-142 0-42-115 35-72-133 41-112-119 "
+    "17-47-126 45-138-154 28-149-151 13-86-131 144-145-150 9-41-74 4-18-39 32-49-121 123-134-139 96-113-114 "
+    "55-109-116 41-65-158 4-59-121 46-86-144 7-40-101 15-42-120 9-39-154 70-111-142 8-141-154 19-56-102 20-80-126 "
+    "28-52-97 7-76-114 87-114-157 39-48-107 24-66-112 35-48-149 1-47-66 78-88-158 38-119-122 41-61-113 45-55-107 "
+    "62-93-131 29-77-113 48-56-111 41-78-149 46-121-137 15-102-158 35-49-105 123-133-144 15-97-125 25-49-139 "
+    "28-154-158 59-61-67 4-49-87 9-124-147 22-125-146 37-46-149 0-112-117 28-39-154 47-109-154 7-87-114 2-32-120 "
+    "22-44-131 28-72-127 45-82-111 41-61-134 69-126-143 28-84-113 49-151-156 4-57-88 6-54-117 17-39-50-124 "
+    "8-19-105-158 13-41-79-157 4-14-95-122 28-104-129-157 1-27-38-45 13-56-100-126 8-69-133-146 32-53-58-124 "
+    "57-64-99-110 30-54-105-157 12-13-68-119 55-62-151-157 1-38-76-135 13-57-115-158 48-63-103-158 16-60-121-139 "
+    "35-44-76-122 55-119-123-156 10-48-88-99 30-39-115-156 12-41-71-106 19-44-87-157 1-17-89-117 10-56-93-130 "
+    "16-41-96-100 46-61-100-121 4-13-109-110 13-35-139-158 12-38-79-106 25-114-119-132 39-63-87-113 0-34-78-154 "
+    "64-73-120-138 18-53-84-147 8-42-90-158 9-24-76-130 46-58-106-125 13-48-53-129 12-107-135-147 39-100-114-122 "
+    "12-51-114-136 20-35-97-116 11-56-99-125 4-19-64-87 19-60-118-127 8-57-111-115 61-83-147-158 55-91-127-130 "
+    "37-39-107-114 91-99-114-115 39-44-50-53 13-87-94-102 38-46-106-113 46-54-121-130 38-49-82-157 19-61-79-127 "
+    "13-55-64-158 23-48-104-122 7-46-87-115 16-41-96-139 46-53-110-122 40-64-109-154 32-46-73-100 44-56-70-87 "
+    "55-100-103-110 22-133-139-151 3-21-65-114 47-62-127-128 38-44-76-109 29-46-89-91 19-61-94-123 22-54-105-158 "
+    "8-32-126-152 7-38-47-137 33-103-149-150 43-53-55-87 80-108-125-132 13-56-61-106 5-38-104-112 4-38-109-113 "
+    "16-27-137-142 45-70-84-158 29-120-139-154 12-40-59-132 38-64-90-92 8-13-53-134 27-62-86-101 46-134-151-157 "
+    "52-110-113-119 23-130-138-149 5-21-109-125 19-55-114-121 42-76-90-122 33-61-149-157 8-32-39-108 "
+    "37-135-148-158 28-60-125-134 49-65-112-127 64-99-154-158 7-106-109-112 1-46-77-109 19-41-81-128 "
+    "45-126-139-158 32-110-116-142 24-87-91-95 93-99-123-136 52-106-109-151"
+)
+MET_PALETTES = (
+    "Archambault:88A0DC-381A61-7C4B73-ED968C-AB3329-E78429-F9D14A "
+    "Austria:A40000-16317D-007E2F-FFCD12-B86092-721B3E-00B7A7 "
+    "Benedictus:9A133D-B93961-D8527C-F28AAA-F9B4C9-F9E0E8-FFFFFF-EAF3FF-C5DAF6-A1C2ED-6996E3-4060C8-1A318B "
+    "Cassatt1:B1615C-D88782-E3ABA7-EDD7D9-C9C9DD-9D9DC7-8282AA-5A5A83 "
+    "Cassatt2:2D223C-574571-90719F-B695BC-DEC5DA-C1D1AA-7FA074-466C4B-2C4B27-0E2810 "
+    "Cross:C969A1-CE4441-EE8577-EB7926-FFBB44-859B6C-62929A-004F63-122451 "
+    "Degas:591D06-96410E-E5A335-556219-418979-2B614E-053C29 "
+    "Demuth:591C19-9B332B-B64F32-D39A2D-F7C267-B9B9B8-8B8B99-5D6174-41485F-262D42 "
+    "Derain:EFC86E-97C684-6F9969-AAB5D5-808FE1-5C66A8-454A74 Egypt:DD5129-0F7BA2-43B284-FAB255 "
+    "Gauguin:B04948-811E18-9E4013-C88A2C-4C6216-1A472A Greek:3C0D03-8D1C06-E67424-ED9B49-F5C34D "
+    "Hiroshige:E76254-EF8A47-F7AA58-FFD06F-FFE6B7-AADCE0-72BCD5-528FAD-376795-1E466E "
+    "Hokusai1:6D2F20-B75347-DF7E66-E09351-EDC775-94B594-224B5E Hokusai2:ABC9C8-72AEB6-4692B0-2F70A1-134B73-0A3351 "
+    "Hokusai3:D8D97A-95C36E-74C8C3-5A97C1-295384-0A2E57 "
+    "Homer1:551F00-A62F00-DF7700-F5B642-FFF179-C3F4F6-6AD5E8-32B2DA "
+    "Homer2:BF3626-E9851D-F9C53B-AEAC4C-788F33-165D43 "
+    "Ingres:041D2C-06314E-18527E-2E77AB-D1B252-A97F2F-7E5522-472C0B "
+    "Isfahan1:4E3910-845D29-AE8548-E3C28B-4FB6CA-178F92-175F5D-054544 Isfahan2:D7ACA1-DDC000-79AD41-34B6C6-4063A3 "
+    "Java:663171-CF3A36-EA7428-E2998A-0C7156 Johnson:A00E00-D04E00-F6C200-0086A8-132B69 "
+    "Juarez:A82203-208CC0-F1AF3A-CF5E4E-637B31-003967 Kandinsky:3B7C70-CE9642-898E9F-3B3A3E "
+    "Klimt:DF9ED4-C93F55-EACC62-469D76-3C4B99-924099 Lakota:04A3BD-F0BE3D-931E18-DA7901-247D3F-20235B "
+    "Manet:3B2319-80521C-D29C44-EBC174-EDE2CC-7EC5F4-4585B7-225E92-183571-43429B-5E65BE "
+    "Monet:4E6D58-749E89-ABCCBE-E3CACF-C399A2-9F6E71-41507B-7D87B2-C2CAE3 "
+    "Moreau:421600-792504-BC7524-8DADCA-527BAA-104839-082844 "
+    "Morgenstern:98768E-B08BA5-C7A2B6-DFBBC8-FFC680-FFB178-DB8872-A56457 "
+    "Nattier:52271C-944839-C08E39-7F793C-565C33-184948-022A2A Navajo:660D20-E59A52-EDCE79-094568-E1C59A "
+    "NewKingdom:E1846C-9EB4E0-E6BB9E-9C6849-735852 Nizami:DD7867-B83326-C8570D-EDB144-8CC8BC-7DA7EA-5773C0-1D4497 "
+    "OKeeffe1:6B200C-973D21-DA6C42-EE956A-FBC2A9-F6F2EE-BAD6F9-7DB0EA-447FDD-225BB2-133E7E "
+    "OKeeffe2:FBE3C2-F2C88F-ECB27D-E69C6B-D37750-B9563F-92351E "
+    "Paquin:831818-C62320-F05B43-F78462-FEAC81-F7DEA3-CED1AF-98AB76-748F46-47632A-275024 "
+    "Peru1:B5361C-E35E28-1C9D7C-31C7BA-369CC9-3A507F Peru2:65150B-961F1F-C0431F-F19425-C59349-533D14 "
+    "Pillement:A9845B-697852-738E8E-44636F-2B4655-0F252F Pissaro:134130-4C825D-8CAE9E-8DC7DC-508CA7-1A5270-0E2A4D "
+    "Redon:5B859E-1E395F-75884B-1E5A46-DF8D71-AF4F2F-D48F90-732F30-AB84A5-59385C-D8B847-B38711 "
+    "Renoir:17154F-2F357C-6C5D9E-9D9CD5-B0799A-F6B3B0-E48171-BF3729-E69B00-F5BB50-ADA43B-355828 "
+    "Signac:FBE183-F4C40F-FE9B00-D8443C-9B3441-DE597C-E87B89-E6A2A6-AA7AA1-9F5691-633372-1F6E9C-2B9B81-92C051 "
+    "Tam:FFD353-FFB242-EF8737-DE4F33-BB292C-9F2D55-62205F-341648 Tara:EAB1C6-D35E17-E18A1F-E9B109-829D44 "
+    "Thomas:B24422-C44D76-4457A5-13315F-B1A1CC-59386C-447861-7CAF5C "
+    "Tiepolo:802417-C06636-CE9344-E8B960-646E3B-2B5851-508EA2-17486F "
+    "Troy:421401-6C1D0E-8B3A2B-C27668-7BA0B4-44728C-235070-0A2D46 "
+    "Tsimshian:582310-AA361D-82C45F-318F49-0CB4BB-2673A3-473D7D "
+    "VanGogh1:2C2D54-434475-6B6CA3-969BC7-87BCBD-89AB7C-6F9954 "
+    "VanGogh2:BD3106-D9700E-E9A00E-EEBE04-5B7314-C3D6CE-89A6BB-454B87 "
+    "VanGogh3:E7E5CC-C2D6A4-9CC184-669D62-3C7C3D-1F5B25-1E3D14-192813 "
+    "Veronese:67322E-99610A-C38F16-6E948C-2C6B67-175449-122C43 Wissing:4B1D0D-7C291E-BA7233-3A4421-2D5380"
+)
+MOMA_PALETTES = (
+    "Abbott:950404-E04B28-C38961-9F5630-388F30-0F542F-007D82-004042 Alkalay1:241D1D-5B2125-8D3431-BF542E-E9A800 "
+    "Alkalay2:EBCF2E-B4BF3A-88AB38-5E9432-3B7D31-225F2F-244422-252916 Althoff:FF9898-D9636C-A91E45-691238-251714 "
+    "Andri:F56455-15134B-87C785-572F30 "
+    "Avedon:FF7200-FF8827-FF9C4C-FFB274-F1CAA8-E3E1DC-C2CEAA-A1BA77-8BAC54-7EA13E-648C16 "
+    "Budnitz:86DD45-F6E71C-FDA900-FD5300-57348B Clay:C48329-8B3B36-A2B4B7-514A2E-CF9860-8E4115 "
+    "Connors:D92A05-F35D36-FC9073-FFBA1B-60CFA1 "
+    "Dali:B4B87F-9C913F-585B33-6EA8AB-397893-31333F-8F5715-BA9A44-CFBB83 "
+    "Doughton:155B51-216F63-2D8277-3A9387-45A395-C468B2-AF509C-803777-5D2155-45113F "
+    "Ernst:E8E79A-C2D89A-8CBF9A-5FA2A4-477B95-315B88-24396B-191F40 "
+    "Exter:FFEC9D-FAC881-F4A464-E87444-D9402A-BF2729-912534-64243E-3D1B28-161212 "
+    "Flash:E3C0DB-DB95CB-CD64B5-B83D9F-900C7E-680369-41045A-140E3A Fritsch:0F8D7B-8942BD-1E1A1A-EADD17 "
+    "Kippenberger:8B174D-AE2565-C1447E-D06C9B-DA9FB8-D9D2CC-ADBE7C-8BA749-6E8537-4F5F28-343D1F "
+    "Klein:FF4D6F-579EA4-DF7713-F9C000-86AD34-5D7298-81B28D-7E1A2F-2D2651-C8350D-BD777A "
+    "Koons:D8537D-6DC5B2-EECA76-5D2314-B5282A Levine1:E0D9B2-818053-6B3848-8B3E50-D5BB6C-3F3A4B-474C66-A5806F "
+    "Levine2:E3C1CB-AD5A6B-C993A2-365C83-384351-4D8F8B-CDD6AD Liu:9FD7BD-9B5C1C-97C124-3B5F13-DDB25D-5C4A32 "
+    "Lupi:61BEA4-B6E7E0-AA3F5D-DAA5AC-98A54F-2E92A2-FFB651-D85A44 Ohchi:582851-40606D-69A257-E3D19C-C4024D "
+    "OKeeffe:F3D567-EE9B43-E74B47-B80422-172767-19798B Palermo:1B80AD-EA5B57-9C5555-0C3C5F "
+    "Panton:E84A00-BB1D2C-9B0C43-661F66-2C1F62-006289-004759 "
+    "Picabia:53362E-744940-9F7064-C99582-E6BCAC-E2D8D6-A5A6AE-858794-666879-515260-3D3D47 "
+    "Picasso:D5968C-C2676D-5C363A-995041-45939C-0F6A81 "
+    "Rattner:DE8E69-F1BE99-C1BD38-7A9132-4C849A-184363-5D5686-A39FC9 "
+    "Sidhu:AF4646-762B35-005187-251C4A-78ADB7-4C9A77-1B7975 Smith:EF7923-75BCA9-7B89BB-E9DE97-2A2E38 "
+    "ustwo:D7433B-F06A63-FF8E5E-FFCC3D-95CAA6-008D98 VanGogh:C3A016-C3D878-58A787-8EBACD-246893-163274-0C1F4B "
+    "vonHeyl:F96149-FFA479-E7D800-94AEC2-0D0C0B "
+    "Warhol:FF0066-328C97-D1AAC2-A5506D-B3E0BF-2A9D3D-EDF181-DB7003-FBA600-F8C1A6-A30000-FF3200-011A51-97D1D9-916C37"
+)
+WES_PALETTES = (
+    "BottleRocket1:A42820-5F5647-9B110E-3F5151-4E2A1E-550307-0C1707 "
+    "BottleRocket2:FAD510-CB2314-273046-354823-1E1E1E Rushmore1:E1BD6D-EABE94-0B775E-35274A-F2300F "
+    "Royal1:899DA4-C93312-FAEFD1-DC863B Royal2:9A8822-F5CDB4-F8AFA8-FDDDA0-74A089 "
+    "Zissou1:3B9AB2-78B7C5-EBCC2A-E1AF00-F21A00 "
+    "Zissou1Continuous:3A9AB2-6FB2C1-91BAB6-A5C2A3-BDC881-DCCB4E-E3B710-E79805-EC7A05-EF5703-F11B00 "
+    "Darjeeling1:FF0000-00A08A-F2AD00-F98400-5BBCD6 Darjeeling2:ECCBAE-046C9A-D69C4E-ABDDDE-000000 "
+    "Chevalier1:446455-FDD262-D3DDDC-C7B19C FantasticFox1:DD8D29-E2D200-46ACC8-E58601-B40F20 "
+    "Moonrise1:F3DF6C-CEAB07-D5D5D3-24281A Moonrise2:798E87-C27D38-CCC591-29211F "
+    "Moonrise3:85D4E3-F4B5BD-9C964A-CDC08C-FAD77B Cavalcanti1:D8B70A-02401B-A2A475-81A88D-972D15 "
+    "GrandBudapest1:F1BB7B-FD6467-5B1A18-D67236 GrandBudapest2:E6A0C4-C6CDF7-D8A499-7294D4 "
+    "IsleofDogs1:9986A5-79402E-CCBA72-0F0D0E-D9D0D3-8D8680 IsleofDogs2:EAD3BF-AA9486-B6854D-39312F-1C1718 "
+    "FrenchDispatch:90D4CC-BD3027-B0AFA2-7FC0C6-9D9C85 AsteroidCity1:0A9F9D-CEB175-E54E21-6C8645-C18748 "
+    "AsteroidCity2:C52E19-AC9765-54D8B1-B67C3B-175149-AF4E24 AsteroidCity3:FBA72A-D3D4D8-CB7A5C-5785C1"
+)
+GHIBLI_PALETTES = (
+    "KikiDark:0E0C0F-1A1A22-590514-06425A-50412A-405D61-695B50 "
+    "KikiLight:8E8C8F-9A9AA2-D98594-86C2DA-D0C1AA-C0DDE1-E9DBD0 "
+    "KikiMedium:1C1A1F-333544-B50A2A-0E84B4-9E8356-7EBAC2-D1B79E "
+    "LaputaDark:090D10-0D1321-1F1935-2F2C49-574A5E-5A6D73-776A3D "
+    "LaputaLight:898D90-8D93A1-9F99B5-AFACC9-D7CADE-DAEDF3-F7EABD "
+    "LaputaMedium:14191F-1D2645-403369-5C5992-AE93BE-B4DAE5-F0D77B "
+    "MarnieDark1:15110E-2F1619-004749-0E3B52-635143-335D6B-73684C "
+    "MarnieDark2:0E130D-14231C-17382F-22513D-404D3C-2C5223-66650B "
+    "MarnieLight1:95918E-AF9699-80C7C9-8EBBD2-E3D1C3-B3DDEB-F3E8CC "
+    "MarnieLight2:8E938D-94A39C-97B8AF-A2D1BD-C0CDBC-ACD2A3-E6E58B "
+    "MarnieMedium1:28231D-5E2D30-008E90-1C77A3-C5A387-67B8D6-E9D097 "
+    "MarnieMedium2:1D271C-274637-2C715F-44A57C-819A7A-58A449-CEC917 "
+    "MononokeDark:030A10-3A160A-1F273E-333831-67271B-724615-756D49 "
+    "MononokeLight:838A90-BA968A-9FA7BE-B3B8B1-E7A79B-F2C695-F5EDC9 "
+    "MononokeMedium:06141F-742C14-3D4F7D-657060-CD4F38-E48C2A-EAD890 "
+    "PonyoDark:262020-2D3740-14454C-742D33-6E3C31-6C581D-746353 "
+    "PonyoLight:A6A0A0-ADB7C0-94C5CC-F4ADB3-EEBCB1-ECD89D-F4E3D3 "
+    "PonyoMedium:4C413F-5A6F80-278B9A-E75B64-DE7862-D8AF39-E8C4A2 "
+    "SpiritedDark:0F1217-1A1C17-411A1B-474048-345C75-61574B-5B6B78 "
+    "SpiritedLight:8F9297-9A9C97-C19A9B-C7C0C8-B4DCF5-E1D7CB-DBEBF8 "
+    "SpiritedMedium:1F262E-353831-833437-8F8093-67B9E9-C3AF97-B7D9F2 "
+    "TotoroDark:05090A-151412-2C1D16-282629-213148-564029-5C5344 "
+    "TotoroLight:85898A-959492-AC9D96-A8A6A9-A1B1C8-D6C0A9-DCD3C4 "
+    "TotoroMedium:0A1215-2D2A25-583B2B-534C53-446590-AD8152-BBA78C "
+    "YesterdayDark:030E12-0B1924-15251A-2A3C50-3E6248-796F18-506777 "
+    "YesterdayLight:768185-7E8C97-88988D-9DAFC3-B1D5BB-ECE28B-C3DAEA "
+    "YesterdayMedium:061A21-132E41-26432F-4D6D93-6FB382-DCCA2C-92BBD9"
+)
+PNW_PALETTES = (
+    "Starfish:24492E-015B58-2C6184-59629B-89689D-BA7999-E69B99 "
+    "Shuksan:33271E-74677E-AC8EAB-D7B1C5-EBBDC8-F2CEC7-F8E3D1-FEFBE9 Bay:00496F-0F85A0-EDD746-ED8B00-DD4124 "
+    "Winter:2D2926-33454E-537380-81A9AD-ECECEC Lake:362904-54450F-45681E-4A9152-64A8A8-85B6CE-CDE5F9-EEF3FF "
+    "Sunset:41476B-675478-9E6374-C67B6F-DE9B71-EFBC82-FBDFA2 Shuksan2:5D74A5-B0CBE7-FEF7C7-EBA07E-A8554E "
+    "Cascades:2D4030-516823-DEC000-E2E260-677E8E-88A2B9 Sailboat:6E7CB9-7BBCD5-D0E2AF-F5DB99-E89C81-D2848D "
+    "Moth:4A3A3B-984136-C26A7A-ECC0A1-F0F0E4 Spring:D8AEDD-BF9BDD-CB74AD-E69E9C-FFC3A3-FBE4C6 "
+    "Mushroom:4F412B-865A3C-BA783E-E69C4C-FBCC74-FFFBDA Sunset2:1D457F-61599D-C36377-EB7F54-F2AF4A "
+    "Anemone:009474-11C2B5-72E1E1-F1F4EE-EFDDCF-DCBE9B-B0986C"
+)
+CHROMOTOME_PALETTES = (
+    "frozen-rose:29368F-E9697B-1B164D-F7D996 winter-night:122438-DD672E-87C7CA-EBEBEB "
+    "saami:EAB700-E64818-2C6393-EECFCA knotberry1:20342A-F74713-686D2C-E9B4A6 "
+    "knotberry2:1D3B1A-EB4B11-E5BC00-F29881 tricolor:EC643B-56B7AB-F8CB57-1F1E43 "
+    "foxshelter:FF3931-007861-311F27-BAB9A4 hermes:253852-51222F-B53435-ECBB51 "
+    "olympia:FF3250-FFB33A-008C36-0085C6-4C4C4C byrnes:C54514-DCA215-23507F butterfly:F40104-F6C0B3-99673A-F0F1F4 "
+    "floratopia:BF4A2B-CD902A-4E4973-F5D4BC verena:F1594A-F5B50E-14A160-2969DE-885FA4 "
+    "florida_citrus:EA7251-EBF7F0-02ACA5 lemon_citrus:E2D574-F1F4F7-69C5AB yuma_punk:F05E3B-EBDEC4-FFDB00 "
+    "yuma_punk2:F2D002-F7F5E1-EC643B moir:A49F4F-D4501E-F7C558-EBBAA6 sprague:EC2F28-F8CD28-1E95BB-FBAAB3-FCEFDF "
+    "bloomberg:FF5500-F4C145-144714-2F04FC-E276AF revolucion:ED555D-FFFCC9-41B797-EDA126-7B5770 "
+    "sneaker:E8165B-401E38-66C3B4-EE7724-584098 miradors:FF6936-FDDC3F-0075CA-00BB70 "
+    "kaffeprat:BCAA8C-D8CDBE-484A42-746B58-9A8C73 jrmy:DF456C-EA6A82-270B32-471E43 "
+    "animo:F6C103-F6F6F6-D1CDC7-E7E6E5 book:BE1C24-D1A082-037B68-D8B1A5-1C2738-C95A3F "
+    "juxtapoz:20357E-F44242-FFFFFF hurdles:E16503-DC9A0F-DFE2B4-66A7A6 ludo:DF302F-E5A320-0466B3-0F7963 "
+    "riff:E24724-C7C7C7-1F3E7C-D29294-010203 san_ramon:4F423A-F6A74B-589286-F8E9E2-2C2825 "
+    "one-dress:1767D2-FFFFFF-F9AB00-212121 cc239:E3DD34-78496B-F0527F-A7E0E2 cc234:FFCE49-EDE8DC-FF5736-FF99B4 "
+    "cc232:5C5F46-FF7044-FFCE39-66AEAA cc238:553C60-FFB0A0-FF6749-FBE090 cc242:BBD444-FCD744-FA7B53-423C6F "
+    "cc245:0D4A4E-FF947B-EAD3A2-5284AB cc273:363D4A-7B8A56-FF9369-F4C172 rag-mysore:EC6C26-613A53-E8AC52-639AA0 "
+    "rag-gol:D3693E-803528-F1B156-90A798 rag-belur:F46E26-68485F-3D273A-535D55 "
+    "rag-bangalore:EA720E-CA5130-E9C25A-52534F rag-taj:CE565E-8E1752-F8A100-3AC1A6 "
+    "rag-virupaksha:F5736A-925951-FEBA4C-9D9B9D retro:69766F-9ED6CB-F7E5CC-9D8F7F-936454-BF5C32-EFAD57 "
+    "retro-washedout:878A87-CBDBC8-E8E0D4-B29E91-9F736C-B76254-DFA372 "
+    "roygbiv-warm:705F84-687D99-6C843E-FC9A1A-DC383A-AA3A33-9C4257 "
+    "roygbiv-toned:817C77-396C68-89E3B7-F59647-D63644-893F49-4D3240 tundra1:40708C-8E998C-5D3F37-ED6954-F2E9E2 "
+    "tundra2:5F9E93-3D3638-733632-B66239-B0A1A4-E3DAD2 tundra3:87C3CA-7B7377-B2475D-7D3E3E-EB7F64-D9C67A-F3F2F2 "
+    "tundra4:D53939-B6754D-A88D5F-524643-3C5A53-7D8C7C-DAD6CD rohlfs_1R:004996-567BAE-FF4C48-FFBCB3 "
+    "rohlfs_1Y:004996-567BAE-FFC000-FFDCA4 rohlfs_1G:004996-567BAE-60BF3C-D2DEB1 "
+    "rohlfs_2:4D3D9A-F76975-FFFFFF-EFF0DD rohlfs_3:ABDFDF-FDE500-58BDBC-EFF0DD "
+    "rohlfs_4:FDE500-2F2043-F76975-EFF0DD ducci_jb:395E54-E77B4D-050006-E55486 "
+    "ducci_a:809498-D3990E-000000-ECDDC5 ducci_b:ECDDC5-79B27B-000000-AC6548 ducci_d:F3CB4D-F2F5E3-20191B-67875C "
+    "ducci_e:C37C2B-F6ECCE-000000-386A7A ducci_f:596F7E-EAE6C7-463C21-F4CB4C ducci_g:C75669-000000-11706A "
+    "ducci_h:6B5C6E-4A2839-D9574A ducci_i:E9DCAD-143331-FFC000 ducci_j:C47C2B-5F5726-000000-7E8A84 "
+    "ducci_o:C15E1F-E4A13A-000000-4D545A ducci_q:4BAE8C-D0C1A0-2D3538 ducci_u:F6D700-F2D692-000000-5D3552 "
+    "ducci_v:C65F75-D3990E-000000-597E7A ducci_x:DD614A-F5CEDB-1A1E4F jud_playground:F04924-FCCE09-408AC9 "
+    "jud_horizon:F8C3DF-F2E420-28B3D0-648731-EF6A7D jud_mural:CA3122-E5AF16-4A93A2-0E7E39-E2B9BD "
+    "jud_cabinet:F0AFB7-F6BC12-1477BB-41BB9B iiso_zeitung:EE8067-F3DF76-00A9C0-F7AB76 "
+    "iiso_curcuit:F0865C-F2B07B-6BC4D2-1A3643 iiso_airlines:FE765A-FFB468-4B588F-FAF1E0 "
+    "iiso_daily:E76C4A-F0D967-7F8CB6-1DAEB1-EF9640 kov_01:D24C23-7BA6BC-F0C667-EDE2B3-672B35-142A36 "
+    "kov_02:E8DCCC-E94641-EEAEAE kov_03:E3937B-D93F1D-090D15-E6CCA7 "
+    "kov_04:D03718-292B36-33762F-EAD7C9-CE7028-689D8D kov_05:DE3F1A-DE9232-007158-E6CDAF-869679 "
+    "kov_06:A87C2A-BDC9B1-F14616-ECBFAF-017724-0E2733-2B9AE9 "
+    "kov_06b:D57846-DFE0CC-DE442F-E7D3C5-5EC227-302F35-63BDB3 kov_07:C91619-FDECD2-F4A000-4C2653 "
+    "tsu_arcade:4AAD8B-E15147-F3B551-CEC8B8-D1AF84-544E47 tsu_harutan:75974A-C83E3C-F39140-E4DED2-F8C5A4-434F55 "
+    "tsu_akasaka:687F72-CC7D6C-DEC36F-DEC7AF-AD8470-424637 dt01:172A89-F7F7F3 dt02:302956-F3C507 "
+    "dt03:000000-A7A7A7 dt04:50978E-F7F0DF dt05:EE5D65-F0E5CB dt06:271F47-E7CEB5 dt07:6A98A5-D24C18 "
+    "dt08:5D9D88-EBB43B dt09:052E57-DE8D80 dt10:E5DFCF-151513 dt13:F5F2D3-F5F2D3-FBD6B8 "
+    "hilda01:EC5526-F4AC12-9EBBC1-F7F4E2 hilda02:EB5627-EEBB20-4E9EB8-F7F5D0 hilda03:E95145-F8B917-B8BDC1-FFB2A2 "
+    "hilda04:E95145-F6BF7A-589DA1-F5D9BC hilda05:FF6555-FFB58F-D8EECF-8C4B47-BF7F93 "
+    "hilda06:F75952-FFCE84-74B7B2-F6F6F6-B17D71 spatial01:FF5937-F6F6F4-4169FF spatial02:FF5937-F6F6F4-F6F6F4 "
+    "spatial02i:F6F6F4-FF5937-FF5937 spatial03:4169FF-F6F6F4-F6F6F4 spatial03i:F6F6F4-4169FF-4169FF "
+    "jung_bird:FC3032-FED530-33C3FB-FF7BAC-FDA929 jung_horse:E72E81-F0BF36-3056A2 "
+    "jung_croc:F13274-EED03E-405E7F-19A198 jung_hippo:FF7BAC-FF921E-3EA8F5-7AC943 "
+    "jung_wolf:E51C39-F1B844-36C4B7-666666 system.#01:FF4242-FEC101-1841FE-FCBDCC-82E9B5 "
+    "system.#02:FF4242-FFD480-1E365D-EDB14C-418DCD system.#03:F73F4A-D3E5EB-002C3E-1AA1B1-EC6675 "
+    "system.#04:E31F4F-F0AC3F-18ACAB-26265A-EA7D81-DCD9D0 system.#05:DB4549-D1E1E1-3E6A90-2E3853-A3C9D3 "
+    "system.#06:E5475C-95B394-28343B-F7C6A3-EB8078 system.#07:D75C49-F0EFEA-509DA4 "
+    "system.#08:F6625A-92B29F-272C3F empusa:C92A28-E69301-1F8793-13652B-E7D8B0-48233B-E3B3AC "
+    "delphi:475B62-7A999C-2A1F1D-FBAF3C-DF4A33-F0E0C6-AF592C "
+    "mably:13477B-2F1B10-D18529-D72A25-E42184-138898-9D2787-7F311B "
+    "nowak:E85B30-EF9E28-C6AC71-E0C191-3F6279-EE854E-180305 "
+    "jupiter:C03A53-EDD09E-AAB5AF-023629-EBA735-8E9380-6C4127 "
+    "hersche:DF9F00-1F6F50-8E6D7F-DA0607-A4A5A7-D3D1C3-42064F-25393A "
+    "cherfi:99CB9F-CFB610-D00701-DBA78D-2E2C1D-BFBEA2-D2CFAF "
+    "harvest:313A42-9AAD2E-F0AE3C-DF4822-8EAC9B-CC3D3F-EC8B1C-1B9268 "
+    "honey:F14D42-F4FDEC-4FBE5D-265487-F6E916-F9A087-2E99D6 "
+    "jungle:ADB100-E5F4E9-F4650F-4D6838-CB9E00-689C7D-E2A1A8-151C2E "
+    "skyspider:F4B232-F2DBBD-01799C-E93E48-0B1952-006748-ED817D atlas:5399B1-F4E9D5-DE4037-ED942F-4E9E48-7A6E62 "
+    "giftcard:FBF5E9-FF514E-FDBC2E-4561CC-2A303E-6CC283-A71172-238DA5-9BD7CB-231E58-4E0942 "
+    "giftcard_sub:FBF5E9-FF514E-FDBC2E-4561CC-2A303E-6CC283-238DA5-9BD7CB "
+    "dale_paddle:FF7A5A-765AA6-FEE7BC-515E8C-FFC64A-B460A6-FFFFFF-4781C1 "
+    "dale_night:AE5D9D-F1E8BC-EF8FA3-F7C047-58C9ED-F77150 dale_cat:F77656-F7F7F7-EFC545-DFE0E2-3C70BD-66BEE4 "
+    "cako1:000000-D55A3A-2A5C8A-7E7D14-DBDAC9 cako2:DBDAC9-D55A3A-2A5C8A-B47B8C-7E7D14 "
+    "cako2_sub1:DBDAC9-D55A3A-2A5C8A cako2_sub2:DBDAC9-D55A3A-7E7D14 mayo1:EA510E-FFD203-0255A3-039177-111111 "
+    "mayo2:EA663F-F9CC27-84AFD7-7CA994-F1BBC9-242424 mayo3:EA5B19-F8C9B9-137661-2A2A2A "
+    "exposito:8BC9C3-FFAE43-EA432C-228345-D1D7D3-524E9C-9DC35E-F0A1A1 exposito_sub1:8BC9C3-FFAE43-EA432C-524E9C "
+    "exposito_sub2:8BC9C3-FFAE43-EA432C-524E9C-F0A1A1-228345 exposito_sub3:FFAE43-EA432C-524E9C-F0A1A1 "
+    "candy-wrap:F19797-F9B73E-EE5151-FB671F-6BBE3A-0C75B7-0B9E4E-763F68 slicks:E1DECD-D95336-E6AC1D "
+    "circus:3EB79E-F4A910-F37377-207986-F26003-AFCE95 spotlight:F34312-00A49E-EF888F-F5B408-412432 "
+    "five-stars:F5E8C7-D9DCAD-CF3933-F3F4F4-74330D-8BB896-EBA824-F05C03 full-moon:F7E8BE-AA879F-F6634E "
+    "sunday-stroll:D44C4C-E47781-F5D274-F7E8BE-ACBE55-6FB97A-5BA150-037750-003E5E-595373-73659E-AC879F "
+    "vegetable-soup:EC6A22-F7E9C5-399A3F-9AC764-FFF7E0-FFCD6B-634754-98C195-708658 risograph:F56F64-F9CB1F-F0EACE "
+    "tote-bag:F5F5F5-FFC6CF-FD5105-4124B0 slicks:FFBDD0-FF4328-E88526-21B929-2193C9-FFFCEA-FFCC21"
+)
+TREND_MAX_AGE = 24 * 3600          # seconds before a live source is read again
+TREND_MAX_BYTES = 4 * 1024 * 1024  # refuse absurdly large answers
+
+
+def trend_item(name, colors, by=""):
+    """Clean one palette. Returns None unless it holds 2 to 16 valid colours."""
+    if not isinstance(colors, (list, tuple)):
+        return None
+    cols = [norm_hex(c) if isinstance(c, str) else None for c in colors]
+    if not 2 <= len(cols) <= 16 or None in cols:
+        return None
+    name, by = (" ".join(x.split())[:80] if isinstance(x, str) else "" for x in (name, by))
+    return {"name": name or "Untitled", "colors": cols, "by": by}
+
+
+def _community_builtin():
+    return [trend_item(f"Favourite {i}", p.split("-")) for i, p in enumerate(COMMUNITY_TOP.split(), 1)]
+
+
+def _wada_builtin():
+    cols = WADA_COLOURS.split()
+    return [trend_item(f"Combination {i}", [cols[int(k)] for k in c.split("-")], "Sanzo Wada")
+            for i, c in enumerate(WADA_COMBOS.split(), 1)]
+
+
+def _named_builtin(text, by):
+    """Read 'VanGogh1:HEX-HEX ...' and show it as 'Van Gogh 1'."""
+    out = []
+    for word in text.split():
+        name, cols = word.rsplit(":", 1)
+        name = re.sub(r"(?<=[a-z])(?=[A-Z0-9])", " ", re.sub(r"[_-]+", " ", name))
+        out.append(trend_item(name[0].upper() + name[1:], cols.split("-"), by))
+    return out
+
+
+def _parse_colourlovers(data):
+    return [trend_item(p.get("title"), p.get("colors"), p.get("userName")) for p in data]
+
+
+def _parse_lospec(data):
+    out = []
+    for p in data["palettes"]:
+        user = p.get("user")
+        cols = p.get("colors")
+        if isinstance(cols, str):
+            cols = cols.split(",")
+        out.append(trend_item(p.get("title"), cols, user.get("name") if isinstance(user, dict) else ""))
+    return out
+
+
+_CL = "https://www.colourlovers.com/api/palettes/{}?format=json&numResults=100"
+_LO = ("https://lospec.com/palette-list/load?colorNumberFilterType=max&colorNumber=12&page={}"
+       "&tag=&sortingType=newest")
+# id -> (group, menu name, urls, built-in list, parser). Live sources have no built-in list;
+# "all" is filled by the window from the built-in ones.
+TREND_SOURCES = {
+    "all": ("All", "Every built-in palette", [], None, None),
+    "cl_new": ("Live", "COLOURlovers · newest", [_CL.format("new")], None, _parse_colourlovers),
+    "cl_top": ("Live", "COLOURlovers · most loved", [_CL.format("top")], None, _parse_colourlovers),
+    "lospec": ("Live", "Lospec · newest", [_LO.format(i) for i in range(5)], None, _parse_lospec),
+    "met": ("Art & cinema", "Metropolitan Museum", [], lambda: _named_builtin(MET_PALETTES, "MetBrewer"), None),
+    "moma": ("Art & cinema", "Museum of Modern Art", [], lambda: _named_builtin(MOMA_PALETTES, "MoMAColors"), None),
+    "wes": ("Art & cinema", "Wes Anderson films", [], lambda: _named_builtin(WES_PALETTES, "wesanderson"), None),
+    "ghibli": ("Art & cinema", "Studio Ghibli films", [], lambda: _named_builtin(GHIBLI_PALETTES, "ghibli"), None),
+    "chromotome": ("Design & nature", "Graphic design & illustration", [],
+                   lambda: _named_builtin(CHROMOTOME_PALETTES, "chromotome"), None),
+    "wada": ("Design & nature", "Sanzo Wada · 1930s Japan", [], _wada_builtin, None),
+    "community": ("Design & nature", "Community favourites", [], _community_builtin, None),
+    "pnw": ("Design & nature", "Pacific Northwest landscapes", [],
+            lambda: _named_builtin(PNW_PALETTES, "PNWColors"), None),
+}
+
+
+def _http_json(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; palette-viewer)",
+                                               "Accept": "application/json"})
+
+    def read(ctx=None):
+        with urllib.request.urlopen(req, timeout=12, context=ctx) as r:
+            raw = r.read(TREND_MAX_BYTES + 1)
+        if len(raw) > TREND_MAX_BYTES:
+            raise ValueError("answer too large")
+        return json.loads(raw.decode("utf-8", "replace"))
+    try:
+        return read()
+    except urllib.error.URLError as e:
+        # Python bundled with PyMOL / ChimeraX sometimes ships without root certificates
+        if not isinstance(e.reason, ssl.SSLCertVerificationError):
+            raise
+        try:
+            import certifi
+        except ImportError:
+            raise e
+        return read(ssl.create_default_context(cafile=certifi.where()))
+
+
+def trend_fetch(src):
+    """Read a live source. Raises when nothing usable comes back."""
+    _, _, urls, _, parse = TREND_SOURCES[src]
+    out, seen = [], set()
+    for url in urls:
+        try:
+            items = parse(_http_json(url))
+        except Exception:
+            if out:
+                break  # keep the pages already read
+            raise
+        for it in items:
+            key = tuple(it["colors"]) if it else None
+            if key and key not in seen:
+                seen.add(key)
+                out.append(it)
+    if not out:
+        raise ValueError("no palettes in the answer")
+    return out
+
+
+def _trend_cache_path(src):
+    return os.path.join(os.path.expanduser("~"), ".molnympheas", f"trends_{src}.json")
+
+
+def trend_cache_read(src):
+    """Returns (palettes, age in seconds), or ([], None) without a usable cache."""
+    path = _trend_cache_path(src)
+    try:
+        with open(path, encoding="utf-8") as f:
+            items = [trend_item(p["name"], p["colors"], p["by"]) for p in json.load(f)]
+        return [i for i in items if i], max(0.0, time.time() - os.path.getmtime(path))
+    except Exception:
+        return [], None
+
+
+def trend_cache_write(src, items):
+    path = _trend_cache_path(src)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump([{k: i[k] for k in ("name", "colors", "by")} for i in items], f)
+        os.replace(path + ".tmp", path)
+    except OSError as e:
+        print(f"MolNympheas Warning: could not cache palettes. {e}")
+
+
+def _mood_stats(item):
+    """Mean lightness, mean chroma and warm share (-1 cool .. 1 warm), computed once."""
+    if "stats" not in item:
+        lch = [hex_to_oklch(c) for c in item["colors"]]
+        tot = sum(C for _, C, _ in lch)
+        warm = sum(C * math.cos(math.radians(h - 55)) for _, C, h in lch) / tot if tot > 1e-6 else 0.0
+        item["stats"] = (sum(x[0] for x in lch) / len(lch), tot / len(lch), warm)
+    return item["stats"]
+
+
+def _mood_clear(item):
+    if "clear" not in item:
+        pal = item["colors"]
+        # same limit as the "clear" verdict of the status bar
+        item["clear"] = min(min_pair(pal)[0], min_pair([simulate_cvd(h, "deutan") for h in pal])[0]) >= 10
+    return item["clear"]
+
+
+MOODS = [
+    ("any", "Any mood", lambda i: True),
+    ("pastel", "Pastel", lambda i: _mood_stats(i)[0] >= 0.78 and _mood_stats(i)[1] >= 0.03),
+    ("vivid", "Vivid", lambda i: _mood_stats(i)[1] >= 0.13),
+    ("muted", "Muted", lambda i: _mood_stats(i)[1] < 0.07),
+    ("dark", "Dark", lambda i: _mood_stats(i)[0] < 0.52),
+    ("warm", "Warm", lambda i: _mood_stats(i)[2] >= 0.5),
+    ("cool", "Cool", lambda i: _mood_stats(i)[2] <= -0.35),
+    ("clear", "Colour-blind clear", _mood_clear),
+]
+MOOD = {m[0]: m[2] for m in MOODS}
+
+
+def trend_colors(colors, n):
+    """First n colours; past the end, lighter then darker versions of the palette's own colours."""
+    out = list(colors[:n])
+    k = 0
+    while len(out) < n:
+        L, C, h = hex_to_oklch(colors[k % len(colors)])
+        turn = k // len(colors)
+        d = 0.13 * (turn // 2 + 1) * (1 if turn % 2 == 0 else -1)
+        if not 0.12 <= L + d <= 0.97:
+            d = -d
+        out.append(oklch_to_hex(clamp(L + d, 0.12, 0.97), C * 0.9, h))
+        k += 1
+    return out
+
+
+# ==========================================
 # PAINT HELPERS & ICONS
 # ==========================================
 ICONS = {
@@ -824,11 +1346,13 @@ ICONS = {
     "minus": '<path d="M5 12h14"/>',
     "chev": '<path d="m6 9 6 6 6-6"/>',
     "help": '<circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.2a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.6-2.7 2.6"/><path d="M12 17h.01"/>',
+    "left": '<path d="m15 6-6 6 6 6"/>',
+    "right": '<path d="m9 6 6 6-6 6"/>',
     "x": '<path d="M18 6 6 18M6 6l12 12"/>',
 }
 GLYPHS = {"copy": "⧉", "check": "✓", "more": "⋯", "edit": "✎", "undo": "↶", "redo": "↷", "eye": "◉",
           "download": "⤓", "upload": "⤒", "refresh": "⟳", "swap": "⇄", "shuffle": "⤨", "paste": "⎘",
-          "plus": "+", "minus": "−", "chev": "▾", "help": "?", "x": "✕"}
+          "plus": "+", "minus": "−", "chev": "▾", "help": "?", "left": "‹", "right": "›", "x": "✕"}
 _ICON_CACHE = {}
 
 
@@ -2004,6 +2528,101 @@ def pymerax_apply(mode="cartoon"):
 
 
 # ==========================================
+# TREND GRID (one page of palette cards)
+# ==========================================
+class TrendGrid(QtWidgets.QWidget):
+    chosen = Signal(int)
+    turned = Signal(int)
+    COLS, ROWS, CARD_H, GAP = 4, 3, 54, 8
+
+    def __init__(self):
+        super().__init__()
+        self.items, self.current, self.hover, self.focus_i = [], None, -1, 0
+        self.message = ""
+        self.setFixedHeight(self.ROWS * self.CARD_H + (self.ROWS - 1) * self.GAP)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(StrongFocus)
+
+    def set_items(self, items, current, message=""):
+        self.items, self.current, self.message = list(items), current, message
+        self.hover = -1
+        self.focus_i = next((i for i, it in enumerate(self.items) if it is current), 0)
+        self.update()
+
+    def card_rect(self, i):
+        w = (self.width() - (self.COLS - 1) * self.GAP) / float(self.COLS)
+        return QRectF((i % self.COLS) * (w + self.GAP), (i // self.COLS) * (self.CARD_H + self.GAP), w, self.CARD_H)
+
+    def index_at(self, pt):
+        return next((i for i in range(len(self.items)) if self.card_rect(i).contains(QPointF(pt))), -1)
+
+    def paintEvent(self, _):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(Antialias)
+        if not self.items:
+            p.setFont(ui_font(12))
+            p.setPen(QtGui.QColor(MUTED))
+            p.drawText(QRectF(self.rect()), AlignCenter, self.message)
+        f = ui_font(11, WMedium)
+        for i, it in enumerate(self.items):
+            r = self.card_rect(i)
+            cur = it is self.current
+            p.setPen(QtGui.QPen(QtGui.QColor(ACCENT), 1.4) if cur or (self.hasFocus() and i == self.focus_i) else NoPen)
+            p.setBrush(QtGui.QColor(ACCENT_SOFT if cur else (LINE if i == self.hover else SURFACE)))
+            p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 9, 9)
+            band = QRectF(r.left() + 7, r.top() + 7, r.width() - 14, 22)
+            p.drawPixmap(band.topLeft(), gradient_pixmap(it["colors"], int(band.width()), 22, True, 5))
+            p.setFont(f)
+            p.setPen(QtGui.QColor(ACCENT if cur else INK))
+            p.drawText(QRectF(band.left() + 1, band.bottom() + 2, band.width() - 2, 18), AlignLeft | AlignVCenter,
+                       QtGui.QFontMetrics(f).elidedText(it["name"], ElideRight, int(band.width()) - 2))
+        p.end()
+
+    def mouseMoveEvent(self, e):
+        i = self.index_at(_pos(e))
+        if i != self.hover:
+            self.hover = i
+            self.setCursor(PointingHand if i >= 0 else _e(Qt, "CursorShape", "ArrowCursor"))
+            it = self.items[i] if i >= 0 else None
+            # names come from the web: escape them, tooltips render HTML
+            self.setToolTip("" if it is None else f"<b>{esc(it['name'])}</b>" +
+                            (f"<br>by {esc(it['by'])}" if it["by"] else "") + f"<br>{len(it['colors'])} colours")
+            self.update()
+
+    def leaveEvent(self, e):
+        self.hover = -1
+        self.update()
+        super().leaveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        i = self.index_at(_pos(e))
+        if i >= 0 and e.button() == LeftButton:
+            self.focus_i = i
+            self.chosen.emit(i)
+
+    def focusInEvent(self, e):
+        self.update()
+        super().focusInEvent(e)
+
+    def focusOutEvent(self, e):
+        self.update()
+        super().focusOutEvent(e)
+
+    def keyPressEvent(self, e):
+        k = e.key()
+        step = {K("Key_Left"): -1, K("Key_Right"): 1, K("Key_Up"): -self.COLS, K("Key_Down"): self.COLS}.get(k)
+        if step and self.items:
+            self.focus_i = int(clamp(self.focus_i + step, 0, len(self.items) - 1))
+            self.update()
+        elif k in (K("Key_PageDown"), K("Key_PageUp")):
+            self.turned.emit(1 if k == K("Key_PageDown") else -1)
+        elif k in (K("Key_Return"), K("Key_Enter"), K("Key_Space")) and self.focus_i < len(self.items):
+            self.chosen.emit(self.focus_i)
+        else:
+            super().keyPressEvent(e)
+
+
+# ==========================================
 # HELP TEXTS
 # ==========================================
 _GEST = ("<p style='color:%s;font-size:11px;margin-top:6px'><b>On every colour:</b> click to apply to the target · "
@@ -2027,10 +2646,21 @@ HELP = {
             "<li><b>Perceptual</b> makes every colour look equally strong. <b>Classic HSV</b> is the v5 behaviour.</li>"
             "<li><b>Order → Max contrast</b> puts very different colours side by side, useful when neighbouring chains "
             "touch. <b>Vary</b> gives a new variant of the same rule.</li></ul>" + _GEST,
+    "trend": "<b>Trends</b><p>Ready-made palettes chosen by people: designers, artists and online communities.</p><ul>"
+             "<li><b>COLOURlovers</b> and <b>Lospec</b> are read live from the web when you open them, then kept on this "
+             "computer for a day. <b>⟳</b> checks for new ones now. Only the list is requested: nothing about your "
+             "session is sent.</li>"
+             "<li>All other lists are built in and work offline: paintings (<b>Met</b>, <b>MoMA</b>), films (<b>Wes "
+             "Anderson</b>, <b>Studio Ghibli</b>), graphic design, landscapes, and the 348 combinations of "
+             "<b>Sanzo Wada</b>.</li>"
+             "<li>These palettes are made to look good. The <b>eye</b> icon shows how any of them looks to colour-blind "
+             "viewers. For numeric values, Colormaps are a better choice.</li>"
+             "<li>Asking for more colours than the palette has adds lighter and darker versions of its own colours.</li>"
+             "</ul>" + _GEST,
     "custom": "<b>Custom</b><p>Your own palette, edited colour by colour.</p><ul>"
               "<li><b>+</b> adds a colour. Double-click a colour, or use its pencil icon, to type or paste a hex code.</li>"
               "<li>Right-click a colour to pick it from a colour dialog, paste from the clipboard, duplicate or delete it.</li>"
-              "<li>From Colormaps or Harmony, double-click any colour to copy that whole palette here for editing.</li>"
+              "<li>From Colormaps, Harmony or Trends, double-click any colour to copy that whole palette here for editing.</li>"
               "<li><b>Load JSON</b> opens a saved palette. Export (download icon) saves JSON, Adobe ASE, or PyMOL / "
               "ChimeraX scripts.</li></ul>" + _GEST,
     "render": "<b>Render</b><p>Rendering presets for the whole PyMOL session, inspired by ChimeraX's look. They change "
@@ -2049,7 +2679,8 @@ PRESETS = [("Surfaces · pastel", 0.12, 0.6), ("Cartoon · vivid", 0.0, 1.25), (
 # MAIN WINDOW
 # ==========================================
 class MolNympheasUI(QtWidgets.QMainWindow):
-    TABS = ("cmap", "harm", "custom", "render")
+    TABS = ("cmap", "harm", "trend", "custom", "render")
+    trend_loaded = Signal(str, object, str)
 
     def __init__(self):
         super().__init__()
@@ -2060,15 +2691,22 @@ class MolNympheasUI(QtWidgets.QMainWindow):
 
         # --- state
         self.tab = "cmap"
-        self.pal = {"cmap": [], "harm": [], "custom": OKABE_ITO[:6]}
-        self.hist = {k: {"u": [], "r": []} for k in ("cmap", "harm", "custom")}
-        self.n = {"cmap": 7, "harm": 6}
+        self.pal = {"cmap": [], "harm": [], "trend": [], "custom": OKABE_ITO[:6]}
+        self.hist = {k: {"u": [], "r": []} for k in ("cmap", "harm", "trend", "custom")}
+        self.n = {"cmap": 7, "harm": 6, "trend": 5}
         self.catalogue = build_catalogue()
         self.cat_by_name = {e.name: e for e in self.catalogue}
         first = "viridis" if "viridis" in self.cat_by_name else self.catalogue[0].name
         self.cm = {"name": first, "rev": False, "a": 0.0, "b": 1.0}
         self.hs = {"seed": "#D63F79", "rule": "split", "engine": "oklch", "spread": 30, "variation": 0.5,
                    "light": 0.0, "vib": 1.0, "order": "gen", "jitter": 0}
+        self.tr = {"src": "all", "mood": "any", "page": 0, "sel": None}
+        self.tr_lists = {k: list(s[3]()) for k, s in TREND_SOURCES.items() if s[3]}
+        self.tr_lists["all"] = [i for v in list(self.tr_lists.values()) for i in v]
+        self.tr_view = []
+        self.tr_busy = set()
+        self.tr_fresh = set()
+        self.trend_loaded.connect(self.on_trend_loaded)
         self.pts = []
         self.assign = {}
         self._snap = None
@@ -2085,6 +2723,9 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.pal["harm"] = [p["hex"] for p in self.pts]
         self.sync_cmap_ui()
         self.sync_harm_ui()
+        self.tr["sel"] = self.tr_lists["all"][0]
+        self.n["trend"] = len(self.tr["sel"]["colors"])
+        self.gen_trend(False)
         self.switch_tab("cmap")
         self.resize(760, 640)
 
@@ -2126,7 +2767,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         tabs.setLayout(tl)
         self.tab_group = QtWidgets.QButtonGroup(self)
         self.tab_btns = {}
-        for key, name in zip(self.TABS, ("Colormaps", "Harmony", "Custom", "Render")):
+        for key, name in zip(self.TABS, ("Colormaps", "Harmony", "Trends", "Custom", "Render")):
             b = mk_btn(name, "tab")
             b.setCheckable(True)
             b.clicked.connect(lambda _=False, k=key: self.switch_tab(k))
@@ -2175,7 +2816,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
 
         # panels
         self.panels = {"cmap": self._panel_cmap(), "harm": self._panel_harm(),
-                       "custom": self._panel_custom(), "render": self._panel_render()}
+                       "trend": self._panel_trend(), "custom": self._panel_custom(), "render": self._panel_render()}
         for p in self.panels.values():
             root.addWidget(p)
 
@@ -2371,6 +3012,42 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         lay.addWidget(host)
         return w
 
+    def _panel_trend(self):
+        w, lay = self._panel()
+        self.tr_btn = PickerButton()
+        self.tr_popup = PickerPopup(self, lambda: [
+            {"id": k, "group": s[0], "name": s[1], "current": k == self.tr["src"]} for k, s in TREND_SOURCES.items()],
+            width=300)
+        self.tr_popup.setFixedHeight(452)
+        self.tr_popup.chosen.connect(self.choose_trend_source)
+        self.tr_btn.clicked.connect(lambda: self.tr_popup.open_below(self.tr_btn))
+        self.tr_refresh = mk_ib("refresh", "Check the web for new palettes")
+        self.tr_refresh.clicked.connect(lambda: self.load_trend(force=True))
+        self.tr_mood = QtWidgets.QComboBox()
+        self.tr_mood.setProperty("cls", "fld")
+        self.tr_mood.setMinimumWidth(160)
+        for key, name, _ in MOODS:
+            self.tr_mood.addItem(name, key)
+        self.tr_mood.currentIndexChanged.connect(lambda i: self.set_trend_mood(self.tr_mood.itemData(i)))
+        surprise = mk_btn("Surprise me", icon="shuffle")
+        surprise.setToolTip("Pick a random palette from this list")
+        surprise.clicked.connect(self.surprise)
+        r = hbox(self.tr_btn, self.tr_refresh, mk_label("Mood", "lbl"), self.tr_mood, surprise)
+        r.setStretch(0, 1)
+        lay.addLayout(r)
+        self.tr_grid = TrendGrid()
+        self.tr_grid.chosen.connect(lambda i: self.choose_trend(self.tr_grid.items[i]))
+        self.tr_grid.turned.connect(self.turn_trend_page)
+        lay.addWidget(self.tr_grid)
+        self.tr_status = mk_label("", "cap")
+        self.tr_prev = mk_ib("left", "Previous page", size=14)
+        self.tr_next = mk_ib("right", "Next page", size=14)
+        self.tr_prev.clicked.connect(lambda: self.turn_trend_page(-1))
+        self.tr_next.clicked.connect(lambda: self.turn_trend_page(1))
+        self.tr_page_lbl = mk_label("", "cap")
+        lay.addLayout(hbox(self.tr_status, None, self.tr_prev, self.tr_page_lbl, self.tr_next, spacing=4))
+        return w
+
     def _panel_custom(self):
         w, lay = self._panel()
         load = mk_btn("Load JSON", icon="upload")
@@ -2497,6 +3174,8 @@ class MolNympheasUI(QtWidgets.QMainWindow):
             self.gen_cmap(record)
         elif self.tab == "harm":
             self.gen_harm(record)
+        elif self.tab == "trend":
+            self.gen_trend(record)
 
     def gen_cmap(self, record=True, base=None):
         e = self.cat_by_name[self.cm["name"]]
@@ -2803,6 +3482,8 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         if key == "harm":
             self.sync_harm_ui()
             self.wheel.set_data(self.pts, self.hs["engine"], self.hs["seed"])
+        elif key == "trend":
+            self.sync_trend_ui()
         self.render_tiles()
         self.render_help(self.help_btn.isChecked())
         self._flash = False
@@ -2988,6 +3669,112 @@ class MolNympheasUI(QtWidgets.QMainWindow):
     def wheel_release(self):
         self.gen_harm(True, base=self._take_snap())
         self.say(f"Seed moved to {self.hs['seed']}")
+
+    # --------------------------------------------------------------- trends
+    def sync_trend_ui(self, keep_page=True):
+        src = self.tr["src"]
+        live = bool(TREND_SOURCES[src][2])
+        busy = src in self.tr_busy
+        items = self.tr_lists.get(src, [])
+        self.tr_view = [i for i in items if MOOD[self.tr["mood"]](i)]
+        per = TrendGrid.COLS * TrendGrid.ROWS
+        pages = max(1, math.ceil(len(self.tr_view) / per))
+        self.tr["page"] = int(clamp(self.tr["page"], 0, pages - 1)) if keep_page else 0
+        a = self.tr["page"] * per
+        if busy:
+            msg = "Reading palettes from the web…"
+        elif not items:
+            msg = "No palettes yet. Check your connection and press ⟳, or choose a built-in list."
+        else:
+            msg = "No palette in this list has that mood."
+        self.tr_grid.set_items(self.tr_view[a:a + per], self.tr["sel"], msg)
+        self.tr_btn.set_content(TREND_SOURCES[src][1], prefix=TREND_SOURCES[src][0])
+        self.tr_refresh.setEnabled(live and not busy)
+        self.tr_refresh.setToolTip("Check the web for new palettes" if live else "This list is built in")
+        self.tr_status.setText("Checking for new palettes…" if busy and items else f"{len(self.tr_view)} palettes")
+        self.tr_page_lbl.setText(f"{self.tr['page'] + 1} / {pages}")
+        self.tr_prev.setEnabled(self.tr["page"] > 0)
+        self.tr_next.setEnabled(self.tr["page"] < pages - 1)
+
+    def choose_trend_source(self, src):
+        self.tr["src"] = src
+        self.load_trend()
+        self.sync_trend_ui(keep_page=False)
+
+    def load_trend(self, force=False):
+        """Show the cached list at once; read the web only when it is old, missing or asked for."""
+        src = self.tr["src"]
+        if not TREND_SOURCES[src][2] or src in self.tr_busy:
+            return
+        if not force:
+            if src in self.tr_fresh:
+                return
+            items, age = trend_cache_read(src)
+            if items:
+                self.tr_lists[src] = items
+                if age < TREND_MAX_AGE:
+                    self.tr_fresh.add(src)
+                    return
+        self.tr_busy.add(src)
+        self.sync_trend_ui()
+
+        def work():
+            items, err = None, ""
+            try:
+                items = trend_fetch(src)
+                trend_cache_write(src, items)
+            except Exception as e:
+                err = str(e) or type(e).__name__
+            try:
+                self.trend_loaded.emit(src, items, err)
+            except RuntimeError:
+                pass  # the window was closed meanwhile
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_trend_loaded(self, src, items, err):
+        self.tr_busy.discard(src)
+        name = TREND_SOURCES[src][1]
+        if items:
+            self.tr_lists[src] = items
+            self.tr_fresh.add(src)
+        if src != self.tr["src"]:
+            return
+        self.sync_trend_ui()
+        if self.tab != "trend":
+            return
+        if items:
+            self.say(f"{len(items)} palettes from {esc(name)}")
+        else:
+            kept = " Showing the last saved list." if self.tr_lists.get(src) else ""
+            self.say(f"<span style='color:{BAD}'>Could not read {esc(name)}: {esc(err[:120])}.</span>{kept}")
+
+    def set_trend_mood(self, mood):
+        self.tr["mood"] = mood
+        self.sync_trend_ui(keep_page=False)
+
+    def turn_trend_page(self, d):
+        self.tr["page"] += d
+        self.sync_trend_ui()
+
+    def choose_trend(self, item):
+        self.tr["sel"] = item
+        self.n["trend"] = len(item["colors"])
+        self.sync_trend_ui()
+        self.gen_trend(True)
+        by = f" by {esc(item['by'])}" if item["by"] else ""
+        self.say(f"<b>{esc(item['name'])}</b>{by}")
+
+    def surprise(self):
+        pool = [i for i in self.tr_view if i is not self.tr["sel"]]
+        if not pool:
+            self.say("Nothing else to pick from in this list.")
+            return
+        item = random.choice(pool)
+        self.tr["page"] = next(k for k, i in enumerate(self.tr_view) if i is item) // (TrendGrid.COLS * TrendGrid.ROWS)
+        self.choose_trend(item)
+
+    def gen_trend(self, record=True, base=None):
+        self.set_pal("trend", trend_colors(self.tr["sel"]["colors"], self.n["trend"]), record, base)
 
     # ------------------------------------------------------------ toolbar
     def copy_text(self, text, label=None):
