@@ -31,7 +31,7 @@ jobs:
           git sparse-checkout set src/bundles/bundle_builder
           git fetch -q --depth 1 --filter=blob:none origin "$CHIMERAX_REV"
           git checkout -q FETCH_HEAD
-          pip install setuptools wheel cython packaging ./src/bundles/bundle_builder
+          pip install setuptools wheel cython numpy packaging ./src/bundles/bundle_builder
       - name: Build
         env:
           TAG: ${{ github.event.release.tag_name }}
