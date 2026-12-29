@@ -1,0 +1,36 @@
+# ChimeraX bundle. Build it from ChimeraX with:  devel build /path/to/chimerax_bundle
+# or outside ChimeraX with:  python tools/build.py
+[build-system]
+requires = ["setuptools", "ChimeraX-BundleBuilder"]
+build-backend = "chimerax.bundle_builder.cx_pep517"
+
+[project]
+name = "ChimeraX-MolNympheas"
+version = "6.2.0"
+description = "Colour palette picker for structures"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "JMB-Scripts" }]
+dependencies = ["ChimeraX-Core >=1.4, <2", "ChimeraX-UI ~=1.0"]
+dynamic = ["classifiers", "requires-python"]
+
+[project.urls]
+Home = "https://github.com/JMB-Scripts/MolNympheas"
+
+[chimerax]
+min-session-version = 1
+max-session-version = 1
+categories = ["Depiction"]
+classifiers = ["Development Status :: 5 - Production/Stable"]
+
+# The script itself lives at the root of the repository and is copied in at build time.
+[chimerax.extra-files]
+"src/" = ["../MolNympheas.py", "../LICENSE"]
+
+[chimerax.tool."MolNympheas"]
+category = "Depiction"
+description = "Pick colour palettes and apply them to structures"
+
+[chimerax.command.molnympheas]
+category = "Depiction"
+description = "Open the MolNympheas palette picker"

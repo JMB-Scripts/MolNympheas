@@ -1,0 +1,48 @@
+# Builds the PyMOL and ChimeraX files. When a release is published, attaches them to it.
+name: build
+on:
+  pull_request:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  # ChimeraX commit whose bundle builder is used
+  CHIMERAX_REV: 5063f792217a8262f879f673c57d11cb94a82fd2
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # attach files to the release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install the ChimeraX bundle builder
+        run: |
+          git init -q "$RUNNER_TEMP/chimerax" && cd "$RUNNER_TEMP/chimerax"
+          git remote add origin https://github.com/RBVI/ChimeraX
+          git sparse-checkout set src/bundles/bundle_builder
+          git fetch -q --depth 1 --filter=blob:none origin "$CHIMERAX_REV"
+          git checkout -q FETCH_HEAD
+          pip install setuptools wheel cython numpy packaging ./src/bundles/bundle_builder
+      - name: Build
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: python tools/build.py ${TAG:+"$TAG"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MolNympheas
+          path: dist/
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"

@@ -1,26 +1,132 @@
 # 🎨 MolNympheas: A Smart Color Palette Picker for PyMOL and ChimeraX and in between
 
-**MolNympheas** is a  plugin designed to bring mathematically perfect, palettes to your structural biology figures.
+**MolNympheas** is a plugin designed to bring harmonious palettes to your structural biology figures.
 
-Instead of guessing hex codes or using default PyMOL or chimeraX rainbows, this tool uses Matplotlib to let you smoothly slide through perceptually uniform palettes (like *Viridis*, *Turbo*, *Plasma*, etc.) and automatically calculates the highest-contrast complementary colors for your complexes.
+Instead of guessing hex codes or using the default PyMOL or ChimeraX rainbows, pick a palette from a scientific colormap, a harmony rule, a painting or a film, then click a colour to apply it to your structure.
 
+<img width="760" alt="The Trends tab of MolNympheas, showing palettes named after film directors" src="docs/images/trends.png" />
 
-<img width="886" height="834" alt="image" src="https://github.com/user-attachments/assets/dfabc1a4-365f-42e6-9de8-8d29476baa6e" />
+The same channelrhodopsin (PDB 3UG9), coloured in ChimeraX and in PyMOL. These pictures are made by the **Share card** button:
 
+| ChimeraX | PyMOL |
+|---|---|
+| <img width="400" alt="3UG9 in ChimeraX with the Royal 1 palette of wesanderson" src="docs/images/share-royal.png" /> | <img width="400" alt="3UG9 in PyMOL with the Klimt palette of MetBrewer" src="docs/images/share-klimt.png" /> |
 
+**Contents:** [Features](#-features) · [Installation](#-installation) · [Usage](#-usage) · [Where the palettes come from](#-where-the-palettes-come-from) · [Version history](#version-history)
 
+## ✨ Features
 
+### Four ways to get a palette
+* **Colormaps:** every [Matplotlib colormap](https://matplotlib.org/stable/users/explain/colors/colormaps.html), plus [cmcrameri](https://github.com/callumrollo/cmcrameri) and [cmocean](https://github.com/matplotlib/cmocean) when they are installed. Search by name, trim the ends, reverse. Best for values such as B-factor or pLDDT.
+* **Harmony:** 33 rules built from one colour, from complementary to pastel, including rules made for chains, domains and ligands.
+* **Trends:** 1776 ready-made palettes from paintings, films, graphic design and landscapes, all available offline, plus the newest ones from Lospec. Filter by mood, or press **Surprise me**. [See where they come from](#-where-the-palettes-come-from).
+* **Custom:** your own palette, colour by colour. Import or paste one from almost anywhere: JSON, GIMP `.gpl`, Adobe `.ase`, `.pal`, CSS, CSV, a coolors.co address or a plain list of hex codes.
 
-**PyMol**
+| Colormaps | Harmony |
+|---|---|
+| <img width="400" alt="The Colormaps tab" src="docs/images/colormaps.png" /> | <img width="400" alt="The Harmony tab, with its colour wheel" src="docs/images/harmony.png" /> |
 
-<img width="956" height="385" alt="image" src="https://github.com/user-attachments/assets/781a7d31-6f5e-4045-b53c-1d4b15e0f564" />
+### And around them
+* **My palettes:** the heart keeps the palette on screen, from any tab. PyMOL and ChimeraX share the list.
+* **Colour-vision check:** the eye shows your palette as people with deuteranopia, protanopia or tritanopia see it. The status bar warns you when two colours are too close.
 
-**ChimeraX**
+<img width="400" alt="The colour-vision check" src="docs/images/colour-vision.png" />
 
-<img width="956" height="385" alt="image" src="https://github.com/user-attachments/assets/d79351f0-14cb-4b06-b1c3-23e928bbdb49" />
+* **Share card:** one picture with your structure, its palette and its name, ready to post.
+* **Export:** JSON, a hex list, Adobe swatches (`.ase`), or a PyMOL (`.pml`) or ChimeraX (`.cxc`) script.
+* **Undo and redo** in every tab, and a **?** button that explains the tab you are in.
 
+## 📥 Installation
 
-## Version
+### PyMOL
+1. Download `MolNympheas.py` from the [latest release](https://github.com/JMB-Scripts/MolNympheas/releases/latest).
+2. In PyMOL, open **Plugin > Plugin Manager > Install New Plugin > Choose file...** and select it.
+3. Start it from the **Plugin** menu: **MolNympheas**.
+
+To try it without installing, type `run /path/to/MolNympheas.py` in the PyMOL command line.
+
+Matplotlib is recommended. If it is missing, type `pip install matplotlib` in the PyMOL command line.
+
+### ChimeraX
+* **From the Toolshed** (once the bundle is published there): **Tools > More Tools...**, search for MolNympheas, click Install.
+* **From a file:** download the `.whl` file from the [latest release](https://github.com/JMB-Scripts/MolNympheas/releases/latest), then type `toolshed install /path/to/the_file.whl` in the ChimeraX command line.
+
+Start it from **Tools > Depiction > MolNympheas**, or type `molnympheas`.
+
+To try it without installing, type `open /path/to/MolNympheas.py`.
+
+### Updates
+* **ChimeraX** reports new versions of bundles installed from the Toolshed.
+* **PyMOL:** MolNympheas asks GitHub for the latest version once a day at most, and shows an **Update** button when there is one. Nothing is installed without your click, and the previous version is kept as `MolNympheas.py.bak`. Click the version number at the top of the window to check now or to turn the daily check off.
+
+### Publishing a new version (maintainers)
+1. Change the version in three places: the first line and `APP_VERSION` in `MolNympheas.py`, and `chimerax_bundle/pyproject.toml`.
+2. Publish a GitHub release tagged with that version, such as `V6.3.0`. The PyMOL and ChimeraX files are built and attached to it automatically. The build stops if the numbers disagree.
+3. Download the `.whl` file from the release and submit it on the [ChimeraX Toolshed](https://cxtoolshed.rbvi.ucsf.edu). The first submission is reviewed by the ChimeraX team.
+
+## 🖌 Usage
+1. Choose what to colour in **Target**, at the top right. It lists your objects, chains and selections; you can also type a selection. Click ⟳ after loading a new object.
+2. Choose a palette in one of the tabs, and how many colours you want with **−** and **+**.
+3. Click a colour to apply it to the target. The label under the colour shows where you used it.
+4. Click the eye to check the palette for colour-blind readers.
+
+Double-click a colour to edit it in **Custom**. Right-click it for everything else.
+
+### Import a palette in Adobe Illustrator
+1. Export your palette as `.ase` from the download icon.
+2. In Illustrator, open the Swatches panel (**Window > Swatches**).
+3. Click the menu icon in the top-right corner of the panel.
+4. Choose **Open Swatch Library > Other Library...** and select the `.ase` file.
+
+## 🎞 Where the palettes come from
+
+Thank you to everyone who made these collections and shared them freely! The palettes in **Trends** come from:
+
+| List in Trends | Palettes | Taken from | By | Licence |
+|---|---:|---|---|---|
+| **Art** |  |  |  |  |
+| Metropolitan Museum | 56 | [MetBrewer](https://github.com/BlakeRMills/MetBrewer) | Blake R. Mills | CC0 |
+| Museum of Modern Art | 35 | [MoMAColors](https://github.com/BlakeRMills/MoMAColors) | Blake R. Mills and the MoMAColors authors | MIT |
+| **Cinema** |  |  |  |  |
+| Wes Anderson films | 23 | [wesanderson](https://github.com/karthik/wesanderson) | Karthik Ram | MIT |
+| Studio Ghibli films | 27 | [ghibli](https://github.com/ewenme/ghibli) | Ewen Henderson | MIT |
+| Film directors | 30 | [awesome-director-color-palettes](https://github.com/andrew123431/awesome-director-color-palettes) | GladCut | MIT |
+| The Lord of the Rings | 11 | [lotr](https://github.com/chaycereed/lotr) (9), [ThemePark](https://github.com/MatthewBJane/ThemePark) (2) | Chayce Reed, Matthew B. Jané | MIT |
+| Alien | 3 | [ThemePark](https://github.com/MatthewBJane/ThemePark), [Nostromo](https://github.com/gvorbeck/Nostromo), [omarchy-weyland-yutani-theme](https://github.com/abaidan/omarchy-weyland-yutani-theme) | Matthew B. Jané, Garrett Vorbeck, Alex Baidan | MIT |
+| Quentin Tarantino films | 10 | [tarantino](https://github.com/rexarski/tarantino), from [Movies in Color](https://moviesincolor.com) | Rui Qiu | MIT |
+| David Lynch films | 6 | [Lynch](https://github.com/gkaramanis/Lynch) | Georgios Karamanis | MIT |
+| Ari Aster films | 15 | [ariaster](https://github.com/zhorve/ariaster) | Zack Horve | MIT |
+| La La Land | 10 | [lalaland](https://github.com/simranvatsa/lalaland) | Simran Vatsa | MIT |
+| Star Wars films | 7 | [spaceMovie](https://github.com/butterflyology/spaceMovie) | Christopher Hamm | MIT |
+| Horror films | 14 | [bloodyR](https://github.com/phillynerd/bloodyR) | Jess S | MIT |
+| More films (Dune, Barbie, Avatar...) | 7 | [ThemePark](https://github.com/MatthewBJane/ThemePark) | Matthew B. Jané | MIT |
+| **Design & nature** |  |  |  |  |
+| Graphic design & illustration | 168 | [chromotome](https://github.com/kgolid/chromotome) | Kjetil Midtgarden Golid | MIT |
+| Sanzo Wada, 1930s Japan | 348 | [dictionary-of-colour-combinations](https://github.com/mattdesl/dictionary-of-colour-combinations) | Sanzo Wada (1883-1967); data by Dain M. Blodorn Kim and Matt DesLauriers | MIT |
+| Pacific Northwest landscapes | 14 | [PNWColors](https://github.com/jakelawlor/PNWColors) | Jake Lawlor | CC0 |
+| COLOURlovers favourites | 992 | [nice-color-palettes](https://github.com/Experience-Monks/nice-color-palettes) | the [COLOURlovers](https://www.colourlovers.com) community; collected by Jam3 | MIT |
+
+* **[Lospec](https://lospec.com/palette-list)** is read live, only when you open that list, and shows the author of each palette.
+* The film palettes are fan interpretations. They are not official, and are not endorsed by the artists, directors or studios.
+* Some palettes were lightly adapted: repeated colours were removed, some names were spelled out, and colours meant only for text or backgrounds were left out of the ThemePark, Nostromo and Weyland-Yutani ones.
+* The copyright and licence notices are in [`MolNympheas.py`](MolNympheas.py), above the palettes.
+
+The colormaps come from [Matplotlib](https://matplotlib.org), cmcrameri (Fabio Crameri's scientific colour maps) and cmocean. The colour-vision check uses the model of Machado, Oliveira and Fernandes (2009).
+
+## Why the name?
+The idea came on a way back from Paris, on the train after visiting the Orsay museum. 
+It has been named in honor of Claude Monet's *Nymphéas* (Water Lilies) and his mastery of visual perception
+
+## Thanks to
+* Florian Chenavier for the implementation of the colorblind (CVD) simulation matrix, and the scripts unification (one script to rule them all!!).
+* Gemini, as i'm still a "tanche" in python
+* Shyam Saladi, whose original pymol_viridis script (go visit his github) served as the starting inspiration for this project.
+* The authors of all the [palette collections](#-where-the-palettes-come-from).
+
+## Version history
+
+<details>
+<summary>Show all versions</summary>
 
 **v3.1.0**
 
@@ -63,77 +169,24 @@ The "Water Lily" Redesign
 
 Trends
     - New Trends tab: browse ready-made palettes chosen by people.
-    - Live lists from COLOURlovers (newest, most loved) and Lospec (newest), cached for a day.
-    - Built in, works offline: 771 palettes from paintings (Met, MoMA), films (Wes Anderson, Studio Ghibli),
+    - Live list from Lospec (newest), cached for a day.
+    - Built in, works offline: 1776 palettes from paintings (Met, MoMA), films (Wes Anderson, Studio Ghibli, The Lord of the Rings, Alien, Tarantino, Lynch, Ari Aster, La La Land, Star Wars, horror, 30 directors),
       graphic design, landscapes, Sanzo Wada's 1930s colour combinations and community favourites.
     - Mood filter (pastel, vivid, dark, warm...) and "Surprise me". The eye icon shows any palette as colour-blind viewers see it.
  
-                   
-## ✨ Features
-* **Universal Cross-Compatibility:** Export your exact color scheme to a `.json` file in PyMOL and load it directly into ChimeraX (and vice versa)! The shared save format makes it effortless to keep your visual identity consistent across different software.
-* 
-* **Colorblind Accessibility (CVD Matrix):** A dedicated tab calculates the RGB distance matrix between your selected colors, simulating Normal Vision, Protanopia, and Deuteranopia to ensure your figures are universally accessible.
+**V6.2.0**
 
+Installable
+    - ChimeraX bundle with a Tools menu entry and a `molnympheas` command.
+    - PyMOL plugin that offers new versions.
+    - Share card: a picture of the structure with its palette, ready to post.
+    - Custom reads JSON, GIMP, Adobe, CSS, CSV and hex lists, from a file or pasted.
+    - My palettes: the heart keeps any palette for good, shared by PyMOL and ChimeraX.
+    - Works with PySide6, which ChimeraX uses since version 1.13.
+    - The Render tab (PyMeraX) is hidden while it is being reworked.
+    - MIT license.
 
-<img width="408" height="175" alt="image" src="https://github.com/user-attachments/assets/d37ad7ff-6063-4035-b8b3-2a3908a7dbcf" />
-
-
-
-* **Convenient Selection:** The **"Apply to"** dropdown automatically detects all loaded objects and models in your session. You can easily pick from the list, type a custom selection on the fly, and use the ↻ refresh button to instantly update the list without restarting the plugin.
-* **Smart Contrast & Custom Overrides:** Click `+ Add Color` to automatically generate perfectly spaced colors from your chosen palette. Use the `⚙️` button on any generated color to lock in a specific, custom Hex code of your choice.
-* **Massive Library:** Comes with the standard BIDS/Google colormaps, plus a button to unlock 80+ additional [Matplotlib palettes](https://matplotlib.org/stable/users/explain/colors/colormaps.html).
-
-## 📥 Installation
-* **Pymol**
-1. Download the `MolNympheas.py` file to your computer.
-2. Open PyMOL.
-3. In the PyMOL command line, run the script:
-   ```pymol
-   run /path/to/MolNympheas.py
-
-* NOTE :
-  For the first time with PyMol you might need to install matplotlib in PyMol.
-  To do so just type in the command line box at the bottom of the GUI (after "PyMol>") 
-
-   ```pymol
-   pip install matplotlib
-     
-* **ChimeraX**
-1. Download the `MolNympheas.py` file to your computer.
-2. Open chimeraX
-3. In the chimeraX command line, run the script:
-   ```chimeraX
-   open /path/to/MolNympheas.py   
-
-## Usage
-* **Choose your palette**
-   1. Either in the default list
-   2. Or in the 80+ list from matplotlib
-   3. Pick the shade
-       
-* **To apply the color**
-  1. In the "Apply to" section choose the selection
-  2. Click on the color box of your choice.
-  3. If you make new selection or new object in the "Apply to" section click on the arrow to refresh the list.
- 
- * **To import palette in Adobe Illustrator**
-   1. Once you export your palette as an .ase file:
-   2. Open Adobe Illustrator.
-   3. Open your Swatches panel (Window > Swatches).
-   4. Click the Menu icon in the top-right corner of the Swatches panel.
-   5. Select Open Swatch Library > Other Library...
-   6. Select the .ase file you just exported from MolNympheas.
-  
-## Why the name?
-The idea came on a way back from Paris, on the train after visiting the Orsay museum. 
-It has been named in honor of Claude Monet's *Nymphéas* (Water Lilies) and his mastery of visual perception 
-  
-## Thanks to
-* Florian Chenavier for the implementation of the colorblind (CVD) simulation matrix, and the scripts unification (one script to rule them all!!).
-* Gemini, as i'm still a "tanche" in python
-* Shyam Saladi, whose original pymol_viridis script (go visit his github) served as the starting inspiration for this project.
-
-* [nice-color-palettes](https://github.com/Experience-Monks/nice-color-palettes) (Jam3) and [dictionary-of-colour-combinations](https://github.com/mattdesl/dictionary-of-colour-combinations) (Matt DesLauriers, Dain M. Blodorn Kim), [MoMAColors](https://github.com/BlakeRMills/MoMAColors) and [MetBrewer](https://github.com/BlakeRMills/MetBrewer) (Blake R. Mills), [wesanderson](https://github.com/karthik/wesanderson) (Karthik Ram), [ghibli](https://github.com/ewenme/ghibli) (Ewen Henderson), [PNWColors](https://github.com/jakelawlor/PNWColors) (Jake Lawlor) and [chromotome](https://github.com/kgolid/chromotome) (Kjetil Midtgarden Golid), all MIT or CC0, for the palettes built into the Trends tab; [COLOURlovers](https://www.colourlovers.com) and [Lospec](https://lospec.com/palette-list) for the live ones.
+</details>
 
 ## Licence
-Do whatever you want with the scripts and keep in mind that it has been code by a stupid biochemist (for that matter me).
+[MIT](LICENSE). In short: do whatever you want with the scripts, and keep in mind that they have been coded by a stupid biochemist (for that matter me).
