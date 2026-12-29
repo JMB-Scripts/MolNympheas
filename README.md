@@ -120,6 +120,7 @@ It has been named in honor of Claude Monet's *Nymphéas* (Water Lilies) and his 
 ## Thanks to
 * Florian Chenavier for the implementation of the colorblind (CVD) simulation matrix, and the scripts unification (one script to rule them all!!).
 * Gemini, as i'm still a "tanche" in python
+* Claude for the "Trend" add-on, which is very cool. I always wanted to have my protein coloured as Alien, or Pulp fiction.
 * Shyam Saladi, whose original pymol_viridis script (go visit his github) served as the starting inspiration for this project.
 * The authors of all the [palette collections](#-where-the-palettes-come-from).
 
