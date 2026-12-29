@@ -86,6 +86,7 @@ VERSIONING:
       day at most and offers new versions. Nothing is installed without a click.
     - Share card: a picture of the structure with its palette, ready to post.
     - Custom reads JSON, GIMP, Adobe, CSS, CSV and hex lists, from a file or pasted.
+    - My palettes: the heart keeps any palette for good, shared by PyMOL and ChimeraX.
     - Works with PySide6, which ChimeraX uses since version 1.13.
     - The Render tab (PyMeraX) is hidden while it is being reworked.
     - MIT license.
@@ -1744,6 +1745,7 @@ _LO = ("https://lospec.com/palette-list/load?colorNumberFilterType=max&colorNumb
 # "all" is filled by the window from the built-in ones.
 TREND_SOURCES = {
     "all": ("All", "Every built-in palette", [], None, None),
+    "mine": ("Yours", "My palettes", [], None, None),
     "lospec": ("Live", "Lospec · newest", [_LO.format(i) for i in range(5)], None, _parse_lospec),
     "met": ("Art", "Metropolitan Museum", [], lambda: _named_builtin(MET_PALETTES, "MetBrewer"), None),
     "moma": ("Art", "Museum of Modern Art", [], lambda: _named_builtin(MOMA_PALETTES, "MoMAColors"), None),
@@ -1843,6 +1845,69 @@ def trend_cache_write(src, items):
         os.replace(path + ".tmp", path)
     except OSError as e:
         print(f"MolNympheas Warning: could not cache palettes. {e}")
+
+
+MINE_MAX = 30  # colours in one saved palette, as many as the other tabs allow
+
+
+def mine_path():
+    return os.path.join(os.path.expanduser("~"), ".molnympheas", "my_palettes.json")
+
+
+def mine_item(name, colors, by=""):
+    cols = [norm_hex(c) if isinstance(c, str) else None for c in colors]
+    if not 1 <= len(cols) <= MINE_MAX or None in cols:
+        raise ValueError(f"a palette holds 1 to {MINE_MAX} hex colours")
+    return {"name": " ".join(str(name).split())[:80] or "Untitled", "colors": cols, "by": " ".join(str(by).split())[:80]}
+
+
+def mine_read():
+    """The user's own palettes. Raises ValueError when the file is there but cannot be understood."""
+    try:
+        with open(mine_path(), encoding="utf-8") as f:
+            return [mine_item(p["name"], p["colors"], p.get("by", "")) for p in json.load(f)["palettes"]]
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise ValueError(f"{mine_path()} cannot be read ({type(e).__name__}: {e})")
+
+
+def mine_change(change):
+    """Apply change(list) to the saved palettes and return the new list.
+
+    The file is read again first, because PyMOL and ChimeraX share it. A file that cannot be read is
+    never overwritten: mine_read raises before anything is written.
+    """
+    items = mine_read()
+    change(items)
+    path = mine_path()
+    tmp = f"{path}.{os.getpid()}.tmp"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"palettes": [{k: i[k] for k in ("name", "colors", "by")} for i in items]}, f,
+                      indent=1, ensure_ascii=False)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return items
+
+
+def mine_add(items, new):
+    """Add a palette at the top; a name already taken gets a number. False when it is already there."""
+    if any(i["name"] == new["name"] and i["colors"] == new["colors"] for i in items):
+        return False
+    names, base, k = {i["name"] for i in items}, new["name"], 2
+    while new["name"] in names:
+        new["name"] = f"{base} {k}"
+        k += 1
+    items.insert(0, new)
+    return True
+
+
+def _same_palette(a, b):
+    return a["name"] == b["name"] and a["colors"] == b["colors"]
 
 
 def _mood_stats(item):
@@ -2019,10 +2084,11 @@ ICONS = {
     "left": '<path d="m15 6-6 6 6 6"/>',
     "right": '<path d="m9 6 6 6-6 6"/>',
     "x": '<path d="M18 6 6 18M6 6l12 12"/>',
+    "heart": '<path d="M12 20S3.5 15 3.5 8.9A4.6 4.6 0 0 1 12 6.4a4.6 4.6 0 0 1 8.5 2.5C20.5 15 12 20 12 20Z"/>',
 }
 GLYPHS = {"copy": "⧉", "check": "✓", "more": "⋯", "edit": "✎", "undo": "↶", "redo": "↷", "eye": "◉",
           "download": "⤓", "upload": "⤒", "refresh": "⟳", "swap": "⇄", "shuffle": "⤨", "paste": "⎘",
-          "plus": "+", "minus": "−", "chev": "▾", "help": "?", "share": "↗", "left": "‹", "right": "›", "x": "✕"}
+          "plus": "+", "minus": "−", "chev": "▾", "help": "?", "share": "↗", "left": "‹", "right": "›", "x": "✕", "heart": "♡"}
 _ICON_CACHE = {}
 
 
@@ -3203,6 +3269,7 @@ def pymerax_apply(mode="cartoon"):
 class TrendGrid(QtWidgets.QWidget):
     chosen = Signal(int)
     turned = Signal(int)
+    menu = Signal(int, QPoint)
     COLS, ROWS, CARD_H, GAP = 4, 3, 54, 8
 
     def __init__(self):
@@ -3269,6 +3336,11 @@ class TrendGrid(QtWidgets.QWidget):
         if i >= 0 and e.button() == LeftButton:
             self.focus_i = i
             self.chosen.emit(i)
+
+    def contextMenuEvent(self, e):
+        i = self.index_at(e.pos())
+        if i >= 0:
+            self.menu.emit(i, e.globalPos())
 
     def focusInEvent(self, e):
         self.update()
@@ -3576,6 +3648,8 @@ HELP = {
              "<li><b>Lospec</b> is read live from the web when you open it, then kept on this "
              "computer for a day. <b>⟳</b> checks for new ones now. Only the list is requested: nothing about your "
              "session is sent.</li>"
+             "<li><b>My palettes</b> holds the ones you keep. The <b>heart</b> saves the palette on screen, from any tab. "
+             "Right-click a card to rename or delete it. PyMOL and ChimeraX share this list.</li>"
              "<li>All other lists are built in and work offline: paintings (<b>Met</b>, <b>MoMA</b>), films (<b>Wes "
              "Anderson</b>, <b>Studio Ghibli</b>), graphic design, landscapes, the 348 combinations of "
              "<b>Sanzo Wada</b> and the most loved palettes of <b>COLOURlovers</b>.</li>"
@@ -3588,7 +3662,7 @@ HELP = {
               "<li>Right-click a colour to pick it from a colour dialog, paste from the clipboard, duplicate or delete it.</li>"
               "<li>From Colormaps, Harmony or Trends, double-click any colour to copy that whole palette here for editing.</li>"
               "<li><b>Import…</b> reads JSON, GIMP .gpl, Adobe .ase, CSS, CSV or a plain list of hex codes. <b>Paste</b> does "
-              "the same with copied text.</li><li>Export (download icon) saves JSON, a hex list, Adobe ASE, or PyMOL / "
+              "the same with copied text. Press the <b>heart</b> to keep your palette in Trends › My palettes.</li><li>Export (download icon) saves JSON, a hex list, Adobe ASE, or PyMOL / "
               "ChimeraX scripts.</li></ul>" + _GEST,
     "render": "<b>Render</b><p>Rendering presets for the whole PyMOL session, inspired by ChimeraX's look. They change "
               "lighting, shadows and background, not your colours.</p><ul>"
@@ -3780,6 +3854,8 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.redo_btn.clicked.connect(lambda: self.history(1))
         self.cvd_btn = mk_ib("eye", "Colour-vision check")
         self.cvd_btn.clicked.connect(self.show_cvd)
+        self.keep_btn = mk_ib("heart", "Save to My palettes")
+        self.keep_btn.clicked.connect(self.keep_palette)
         copy_all = mk_ib("copy", "Copy the whole palette as a Python list")
         copy_all.clicked.connect(self.copy_all)
         self.export_btn = mk_ib("download", "Export palette")
@@ -3788,7 +3864,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.share_btn.setToolTip("Make a picture of the structure with its palette, ready to post")
         self.share_btn.clicked.connect(self.share)
         wl.addLayout(hbox(mk_label("Colours", "lbl"), stepper, None, self.undo_btn, self.redo_btn,
-                          mk_frame("vline"), self.cvd_btn, copy_all, self.export_btn, 4, self.share_btn, spacing=4))
+                          mk_frame("vline"), self.cvd_btn, self.keep_btn, copy_all, self.export_btn, 4, self.share_btn, spacing=4))
         self.tiles_host = QtWidgets.QWidget()
         self.tiles = FlowLayout(self.tiles_host, 8, 6)
         wl.addWidget(self.tiles_host)
@@ -3979,6 +4055,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.tr_grid = TrendGrid()
         self.tr_grid.chosen.connect(lambda i: self.choose_trend(self.tr_grid.items[i]))
         self.tr_grid.turned.connect(self.turn_trend_page)
+        self.tr_grid.menu.connect(lambda i, pos: self.trend_menu(self.tr_grid.items[i], pos))
         lay.addWidget(self.tr_grid)
         self.tr_status = mk_label("", "cap")
         self.tr_prev = mk_ib("left", "Previous page", size=14)
@@ -4627,6 +4704,8 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         a = self.tr_state["page"] * per
         if busy:
             msg = "Reading palettes from the web…"
+        elif not items and src == "mine":
+            msg = self.tr_err.get(src) or "Nothing here yet.\nPress the heart below to keep the palette on screen, or import some in Custom."
         elif not items:
             why = f" ({self.tr_err[src]})" if self.tr_err.get(src) else ""
             msg = f"{TREND_SOURCES[src][1]} could not be read{why}.\nPress ⟳ to try again, or choose a built-in list."
@@ -4635,7 +4714,8 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.tr_grid.set_items(self.tr_view[a:a + per], self.tr_state["sel"], msg)
         self.tr_btn.set_content(TREND_SOURCES[src][1], prefix=TREND_SOURCES[src][0])
         self.tr_refresh.setEnabled(live and not busy)
-        self.tr_refresh.setToolTip("Check the web for new palettes" if live else "This list is built in")
+        self.tr_refresh.setToolTip("Check the web for new palettes" if live else
+                                   "Your palettes, saved on this computer" if src == "mine" else "This list is built in")
         self.tr_status.setText("Checking for new palettes…" if busy and items else f"{len(self.tr_view)} palettes")
         self.tr_page_lbl.setText(f"{self.tr_state['page'] + 1} / {pages}")
         self.tr_prev.setEnabled(self.tr_state["page"] > 0)
@@ -4649,6 +4729,8 @@ class MolNympheasUI(QtWidgets.QMainWindow):
     def load_trend(self, force=False):
         """Show the cached list at once; read the web only when it is old, missing or asked for."""
         src = self.tr_state["src"]
+        if src == "mine":
+            self.load_mine()
         if not TREND_SOURCES[src][2] or src in self.tr_busy:
             return
         if not force:
@@ -4675,6 +4757,84 @@ class MolNympheasUI(QtWidgets.QMainWindow):
             except RuntimeError:
                 pass  # the window was closed meanwhile
         threading.Thread(target=work, daemon=True).start()
+
+    # -- palettes saved by the user
+    def load_mine(self, change=None):
+        """Read My palettes, after an optional change. Returns False when that failed."""
+        try:
+            items, err = mine_change(change) if change else mine_read(), ""
+        except (OSError, ValueError) as e:
+            items, err = self.tr_lists.get("mine", []), str(e)
+            self.say(f"<span style='color:{BAD}'>My palettes were not {'changed' if change else 'read'}: {esc(err)}</span>")
+        self.tr_lists["mine"], self.tr_err["mine"] = items, err
+        sel = self.tr_state["sel"]  # keep the selected card lit: reading makes new objects
+        self.tr_state["sel"] = next((i for i in items if _same_palette(i, sel)), sel)
+        if self.tr_state["src"] == "mine":
+            self.sync_trend_ui()
+        return not err
+
+    def keep_palette(self):
+        """The heart: save the palette on screen, whatever the tab."""
+        label, item = self.palette_label(), self.tr_state["sel"]
+        whole = self.tab == "trend" and label and self.n["trend"] == len(item["colors"])
+        self.keep(item["name"] if whole else label.strip("“”") if self.tab != "trend" else "",
+                  self.cur_pal(), item["by"] if whole else "")
+
+    def keep(self, name, colors, by=""):
+        typed, ok = QtWidgets.QInputDialog.getText(self, "Save to My palettes", "Name of the palette:", text=name)
+        if not ok:
+            return
+        try:
+            new = mine_item(typed.strip() or name or "My palette", colors, by if typed.strip() == name else "")
+        except ValueError as e:
+            self.say(f"<span style='color:{BAD}'>Not saved: {esc(e)}.</span>")
+            return
+        added = []
+        if self.load_mine(lambda items: added.append(mine_add(items, new))):
+            self.say(f"<b>{esc(new['name'])}</b> " + ("saved in Trends › My palettes." if added[0] else
+                                                      "is already in My palettes."))
+
+    def trend_menu(self, item, gpos):
+        m = QtWidgets.QMenu(self)
+        m.addAction(item["name"].replace("&", "&&")).setEnabled(False)
+        m.addSeparator()
+        m.addAction("Edit in Custom").triggered.connect(
+            lambda: (self.set_pal("custom", item["colors"]), self.switch_tab("custom")))
+        if self.tr_state["src"] == "mine":
+            m.addAction("Rename…").triggered.connect(lambda: self.rename_mine(item))
+            m.addAction("Delete").triggered.connect(lambda: self.delete_mine(item))
+        else:
+            m.addAction("Save to My palettes…").triggered.connect(
+                lambda: self.keep(item["name"], item["colors"], item["by"]))
+        _exec(m, gpos)
+
+    def rename_mine(self, item):
+        typed, ok = QtWidgets.QInputDialog.getText(self, "Rename", "Name of the palette:", text=item["name"])
+        name = " ".join(typed.split())[:80]
+        if not ok or not name or name == item["name"]:
+            return
+
+        def change(items):
+            if any(i["name"] == name for i in items):
+                raise ValueError(f"“{name}” already exists")
+            hit = [i for i in items if _same_palette(i, item)]
+            if not hit:
+                raise ValueError("it was deleted meanwhile")
+            hit[0]["name"] = name
+        if self.load_mine(change):
+            self.say(f"Renamed to <b>{esc(name)}</b>.")
+
+    def delete_mine(self, item):
+        yes = _e(QtWidgets.QMessageBox, "StandardButton", "Yes")
+        no = _e(QtWidgets.QMessageBox, "StandardButton", "No")
+        if QtWidgets.QMessageBox.question(self, "My palettes", f"Delete “{item['name']}” from My palettes?",
+                                          yes | no, no) != yes:
+            return
+
+        def change(items):
+            items[:] = [i for i in items if not _same_palette(i, item)]
+        if self.load_mine(change):
+            self.say(f"<b>{esc(item['name'])}</b> was deleted from My palettes.")
 
     def on_trend_loaded(self, src, items, err):
         self.tr_busy.discard(src)
@@ -4862,6 +5022,8 @@ class MolNympheasUI(QtWidgets.QMainWindow):
                 return e.name
         elif self.tab == "harm" and pal == [p["hex"] for p in self.pts]:
             return f"{RULE[self.hs['rule']][2]} harmony"
+        elif self.tab == "custom":
+            return next((f"“{i['name']}”" for i in self.tr_lists.get("mine", []) if i["colors"] == pal), "")
         return ""
 
     # ------------------------------------------------------------ toolbar
@@ -4945,6 +5107,23 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         except Exception as e:
             self.say(f"<span style='color:{BAD}'>Could not read the clipboard: {esc(e)}</span>")
 
+    @staticmethod
+    def _fit(cols):
+        """At most MINE_MAX colours, spread over the whole list."""
+        k = len(cols) - 1
+        return cols if k < MINE_MAX else [cols[round(i * k / (MINE_MAX - 1))] for i in range(MINE_MAX)]
+
+    def import_all(self, found):
+        count = []
+
+        def change(items):
+            count.append(sum(mine_add(items, mine_item(n, self._fit(c))) for n, c in reversed(found)))
+        if self.load_mine(change):
+            self.switch_tab("trend")
+            self.choose_trend_source("mine")
+            same = len(found) - count[0]
+            self.say(f"{count[0]} palettes saved in My palettes." + (f" {same} were already there." if same else ""))
+
     def import_palettes(self, found):
         """Put a palette in Custom, asking which one when there are several."""
         if not found:
@@ -4952,16 +5131,19 @@ class MolNympheasUI(QtWidgets.QMainWindow):
             return
         name, cols = found[0]
         if len(found) > 1:
-            names = [f"{i}. {n or 'Untitled'} ({len(c)} colours)" for i, (n, c) in enumerate(found, 1)]
+            every = f"All {len(found)} palettes → My palettes"
+            names = [every] + [f"{i}. {n or 'Untitled'} ({len(c)} colours)" for i, (n, c) in enumerate(found, 1)]
             pick, ok = QtWidgets.QInputDialog.getItem(self, "Import a palette", "Which palette?", names, 0, False)
             if not ok:
                 return
-            name, cols = found[names.index(pick)]
+            if pick == every:
+                self.import_all(found)
+                return
+            name, cols = found[names.index(pick) - 1]
         total = len(cols)
-        if total > 30:  # as many as the other tabs allow, spread over the whole list
-            cols = [cols[round(i * (total - 1) / 29)] for i in range(30)]
+        cols = self._fit(cols)
         self.set_pal("custom", cols)
-        self.say(f"Loaded {len(cols)} of {total} colours from {esc(name)}." if total > 30 else
+        self.say(f"Loaded {len(cols)} of {total} colours from {esc(name)}." if total > MINE_MAX else
                  f"Loaded {total} colours from {esc(name)}.")
 
     def export_script(self, kind):

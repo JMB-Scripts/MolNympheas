@@ -75,6 +75,7 @@ Installable
     - PyMOL plugin that offers new versions.
     - Share card: a picture of the structure with its palette, ready to post.
     - Custom reads JSON, GIMP, Adobe, CSS, CSV and hex lists, from a file or pasted.
+    - My palettes: the heart keeps any palette for good, shared by PyMOL and ChimeraX.
     - Works with PySide6, which ChimeraX uses since version 1.13.
     - The Render tab (PyMeraX) is hidden while it is being reworked.
     - MIT license.
