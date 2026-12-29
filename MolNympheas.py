@@ -85,6 +85,7 @@ VERSIONING:
     - PyMOL plugin: install MolNympheas.py with the Plugin Manager. It checks GitHub once a
       day at most and offers new versions. Nothing is installed without a click.
     - Share card: a picture of the structure with its palette, ready to post.
+    - Works with PySide6, which ChimeraX uses since version 1.13.
     - The Render tab (PyMeraX) is hidden while it is being reworked.
     - MIT license.
 ==============================================================================
@@ -130,7 +131,7 @@ except ImportError:
     pass
 
 # ==========================================
-# QT IMPORT (pymol.Qt / PyQt5 / PyQt6)
+# QT IMPORT (pymol.Qt / PyQt / PySide)
 # ==========================================
 QtCore = QtGui = QtWidgets = None
 if ENV == "pymol":
@@ -139,7 +140,10 @@ if ENV == "pymol":
     except Exception:
         QtWidgets = None
 if QtWidgets is None:
-    _order = ["PyQt6", "PyQt5"] if ENV == "chimerax" else ["PyQt5", "PyQt6"]
+    # ChimeraX used PyQt5, then PyQt6, and PySide6 since 1.13. Two of them in one program crash, so take
+    # the one the host has already loaded.
+    _order = ["PySide6", "PyQt6", "PyQt5"] if ENV == "chimerax" else ["PyQt5", "PyQt6", "PySide6", "PySide2"]
+    _order.sort(key=lambda p: p + ".QtCore" not in sys.modules)
     for _pkg in _order:
         try:
             QtCore = importlib.import_module(_pkg + ".QtCore")
@@ -149,7 +153,7 @@ if QtWidgets is None:
         except ImportError:
             QtWidgets = None
     if QtWidgets is None:
-        raise ImportError("MolNympheas Error: neither PyQt5 nor PyQt6 was found.")
+        raise ImportError("MolNympheas Error: no Qt for Python was found (PyQt5, PyQt6, PySide6 or PySide2).")
 
 QtSvg = None
 try:
@@ -171,7 +175,7 @@ def _e(owner, scope, name):
 
 
 def _exec(obj, *args):
-    fn = getattr(obj, "exec_", None) or getattr(obj, "exec")
+    fn = getattr(obj, "exec", None) or getattr(obj, "exec_")  # PySide2 only has exec_
     return fn(*args)
 
 
@@ -2570,7 +2574,7 @@ class ColorTile(QtWidgets.QWidget):
         self.setFocusPolicy(StrongFocus)
         self.setCursor(PointingHand)
         self.hover, self.hot, self.menu_open, self.copied = False, None, False, False
-        self.actions = ["copy", "edit", "more"] if editable else ["copy", "more"]
+        self.act_names = ["copy", "edit", "more"] if editable else ["copy", "more"]
         self._click = QtCore.QTimer(self)
         self._click.setSingleShot(True)
         self._click.setInterval(QtWidgets.QApplication.doubleClickInterval())
@@ -2592,9 +2596,9 @@ class ColorTile(QtWidgets.QWidget):
     def action_rects(self):
         sw = self.swatch_rect()
         bar = QRectF(sw.left() + 4, sw.bottom() - 26, sw.width() - 8, 22)
-        k = len(self.actions)
+        k = len(self.act_names)
         out = {}
-        for j, a in enumerate(self.actions):
+        for j, a in enumerate(self.act_names):
             x = bar.left() + 2 + j * (bar.width() - 4 - 18) / float(k - 1)
             out[a] = QRectF(x, bar.top() + 2, 18, 18)
         return bar, out
@@ -3380,7 +3384,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.cm = {"name": first, "rev": False, "a": 0.0, "b": 1.0}
         self.hs = {"seed": "#D63F79", "rule": "split", "engine": "oklch", "spread": 30, "variation": 0.5,
                    "light": 0.0, "vib": 1.0, "order": "gen", "jitter": 0}
-        self.tr = {"src": "all", "mood": "any", "page": 0, "sel": None}
+        self.tr_state = {"src": "all", "mood": "any", "page": 0, "sel": None}
         self.tr_lists = {k: list(s[3]()) for k, s in TREND_SOURCES.items() if s[3]}
         self.tr_lists["all"] = [i for v in list(self.tr_lists.values()) for i in v]
         self.tr_view = []
@@ -3407,8 +3411,8 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.pal["harm"] = [p["hex"] for p in self.pts]
         self.sync_cmap_ui()
         self.sync_harm_ui()
-        self.tr["sel"] = self.tr_lists["all"][0]
-        self.n["trend"] = len(self.tr["sel"]["colors"])
+        self.tr_state["sel"] = self.tr_lists["all"][0]
+        self.n["trend"] = len(self.tr_state["sel"]["colors"])
         self.gen_trend(False)
         self.switch_tab("cmap")
         self.resize(760, 640)
@@ -3554,10 +3558,10 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         # footer / status
         foot = mk_frame("footer")
         self.msg = mk_label("", "msg", wrap=True)
-        self.metric = mk_label("", "metric")
-        self.metric.setToolTip("Smallest perceptual distance between two colours (OKLab ΔE), in normal vision and "
+        self.metric_lbl = mk_label("", "metric")
+        self.metric_lbl.setToolTip("Smallest perceptual distance between two colours (OKLab ΔE), in normal vision and "
                                "for deuteranopia. Below 6 they are hard to tell apart.")
-        fl = hbox(self.msg, self.metric, margins=(16, 8, 16, 8), spacing=12)
+        fl = hbox(self.msg, self.metric_lbl, margins=(16, 8, 16, 8), spacing=12)
         fl.setStretch(0, 1)
         foot.setLayout(fl)
         root.addWidget(foot)
@@ -3709,7 +3713,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         w, lay = self._panel()
         self.tr_btn = PickerButton()
         self.tr_popup = PickerPopup(self, lambda: [
-            {"id": k, "group": s[0], "name": s[1], "current": k == self.tr["src"]} for k, s in TREND_SOURCES.items()],
+            {"id": k, "group": s[0], "name": s[1], "current": k == self.tr_state["src"]} for k, s in TREND_SOURCES.items()],
             width=300)
         self.tr_popup.setFixedHeight(452)
         self.tr_popup.chosen.connect(self.choose_trend_source)
@@ -3810,13 +3814,13 @@ class MolNympheasUI(QtWidgets.QMainWindow):
     def update_metric(self):
         pal = self.cur_pal()
         if len(pal) < 2:
-            self.metric.setText("One colour")
+            self.metric_lbl.setText("One colour")
             return
         a, _ = min_pair(pal)
         d, _ = min_pair([simulate_cvd(h, "deutan") for h in pal])
         w = min(a, d)
         col, word = (BAD, "too close") if w < 6 else ((WARN, "tight") if w < 10 else (OK, "clear"))
-        self.metric.setText(f"<span style='color:{col}'>●</span> Closest pair ΔE {a:.0f} · deutan {d:.0f} · {word}")
+        self.metric_lbl.setText(f"<span style='color:{col}'>●</span> Closest pair ΔE {a:.0f} · deutan {d:.0f} · {word}")
 
     # ------------------------------------------------------------- palettes
     def cur_pal(self):
@@ -4186,7 +4190,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.help.setVisible(bool(on))
         if on:
             self.help_text.setText(HELP[self.tab])
-        self.metric.setVisible(self.tab != "render")
+        self.metric_lbl.setVisible(self.tab != "render")
         self.refit()
 
     def paint_chrome(self):
@@ -4365,15 +4369,15 @@ class MolNympheasUI(QtWidgets.QMainWindow):
 
     # --------------------------------------------------------------- trends
     def sync_trend_ui(self, keep_page=True):
-        src = self.tr["src"]
+        src = self.tr_state["src"]
         live = bool(TREND_SOURCES[src][2])
         busy = src in self.tr_busy
         items = self.tr_lists.get(src, [])
-        self.tr_view = [i for i in items if MOOD[self.tr["mood"]](i)]
+        self.tr_view = [i for i in items if MOOD[self.tr_state["mood"]](i)]
         per = TrendGrid.COLS * TrendGrid.ROWS
         pages = max(1, math.ceil(len(self.tr_view) / per))
-        self.tr["page"] = int(clamp(self.tr["page"], 0, pages - 1)) if keep_page else 0
-        a = self.tr["page"] * per
+        self.tr_state["page"] = int(clamp(self.tr_state["page"], 0, pages - 1)) if keep_page else 0
+        a = self.tr_state["page"] * per
         if busy:
             msg = "Reading palettes from the web…"
         elif not items:
@@ -4381,23 +4385,23 @@ class MolNympheasUI(QtWidgets.QMainWindow):
             msg = f"{TREND_SOURCES[src][1]} could not be read{why}.\nPress ⟳ to try again, or choose a built-in list."
         else:
             msg = "No palette in this list has that mood."
-        self.tr_grid.set_items(self.tr_view[a:a + per], self.tr["sel"], msg)
+        self.tr_grid.set_items(self.tr_view[a:a + per], self.tr_state["sel"], msg)
         self.tr_btn.set_content(TREND_SOURCES[src][1], prefix=TREND_SOURCES[src][0])
         self.tr_refresh.setEnabled(live and not busy)
         self.tr_refresh.setToolTip("Check the web for new palettes" if live else "This list is built in")
         self.tr_status.setText("Checking for new palettes…" if busy and items else f"{len(self.tr_view)} palettes")
-        self.tr_page_lbl.setText(f"{self.tr['page'] + 1} / {pages}")
-        self.tr_prev.setEnabled(self.tr["page"] > 0)
-        self.tr_next.setEnabled(self.tr["page"] < pages - 1)
+        self.tr_page_lbl.setText(f"{self.tr_state['page'] + 1} / {pages}")
+        self.tr_prev.setEnabled(self.tr_state["page"] > 0)
+        self.tr_next.setEnabled(self.tr_state["page"] < pages - 1)
 
     def choose_trend_source(self, src):
-        self.tr["src"] = src
+        self.tr_state["src"] = src
         self.load_trend()
         self.sync_trend_ui(keep_page=False)
 
     def load_trend(self, force=False):
         """Show the cached list at once; read the web only when it is old, missing or asked for."""
-        src = self.tr["src"]
+        src = self.tr_state["src"]
         if not TREND_SOURCES[src][2] or src in self.tr_busy:
             return
         if not force:
@@ -4432,7 +4436,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         if items:
             self.tr_lists[src] = items
             self.tr_fresh.add(src)
-        if src != self.tr["src"]:
+        if src != self.tr_state["src"]:
             return
         self.sync_trend_ui()
         if self.tab != "trend":
@@ -4444,15 +4448,15 @@ class MolNympheasUI(QtWidgets.QMainWindow):
             self.say(f"<span style='color:{BAD}'>Could not read {esc(name)}: {esc(err[:120])}.</span>{kept}")
 
     def set_trend_mood(self, mood):
-        self.tr["mood"] = mood
+        self.tr_state["mood"] = mood
         self.sync_trend_ui(keep_page=False)
 
     def turn_trend_page(self, d):
-        self.tr["page"] += d
+        self.tr_state["page"] += d
         self.sync_trend_ui()
 
     def choose_trend(self, item):
-        self.tr["sel"] = item
+        self.tr_state["sel"] = item
         self.n["trend"] = len(item["colors"])
         self.sync_trend_ui()
         self.gen_trend(True)
@@ -4460,16 +4464,16 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.say(f"<b>{esc(item['name'])}</b>{by}")
 
     def surprise(self):
-        pool = [i for i in self.tr_view if i is not self.tr["sel"]]
+        pool = [i for i in self.tr_view if i is not self.tr_state["sel"]]
         if not pool:
             self.say("Nothing else to pick from in this list.")
             return
         item = random.choice(pool)
-        self.tr["page"] = next(k for k, i in enumerate(self.tr_view) if i is item) // (TrendGrid.COLS * TrendGrid.ROWS)
+        self.tr_state["page"] = next(k for k, i in enumerate(self.tr_view) if i is item) // (TrendGrid.COLS * TrendGrid.ROWS)
         self.choose_trend(item)
 
     def gen_trend(self, record=True, base=None):
-        self.set_pal("trend", trend_colors(self.tr["sel"]["colors"], self.n["trend"]), record, base)
+        self.set_pal("trend", trend_colors(self.tr_state["sel"]["colors"], self.n["trend"]), record, base)
 
     # -------------------------------------------------------------- updates
     def about_menu(self):
@@ -4602,7 +4606,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         """Name of the palette on screen; empty once undo or edits made it something else."""
         pal = self.cur_pal()
         if self.tab == "trend":
-            it = self.tr["sel"]
+            it = self.tr_state["sel"]
             if pal == trend_colors(it["colors"], self.n["trend"]):
                 return f"“{it['name']}”" + (f" by {it['by']}" if it["by"] else "")
         elif self.tab == "cmap":
