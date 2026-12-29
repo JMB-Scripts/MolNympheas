@@ -63,8 +63,8 @@ The "Water Lily" Redesign
 
 Trends
     - New Trends tab: browse ready-made palettes chosen by people.
-    - Live lists from COLOURlovers (newest, most loved) and Lospec (newest), cached for a day.
-    - Built in, works offline: 771 palettes from paintings (Met, MoMA), films (Wes Anderson, Studio Ghibli),
+    - Live list from Lospec (newest), cached for a day.
+    - Built in, works offline: 1663 palettes from paintings (Met, MoMA), films (Wes Anderson, Studio Ghibli),
       graphic design, landscapes, Sanzo Wada's 1930s colour combinations and community favourites.
     - Mood filter (pastel, vivid, dark, warm...) and "Surprise me". The eye icon shows any palette as colour-blind viewers see it.
  
@@ -147,7 +147,7 @@ It has been named in honor of Claude Monet's *Nymphéas* (Water Lilies) and his 
 * Gemini, as i'm still a "tanche" in python
 * Shyam Saladi, whose original pymol_viridis script (go visit his github) served as the starting inspiration for this project.
 
-* [nice-color-palettes](https://github.com/Experience-Monks/nice-color-palettes) (Jam3) and [dictionary-of-colour-combinations](https://github.com/mattdesl/dictionary-of-colour-combinations) (Matt DesLauriers, Dain M. Blodorn Kim), [MoMAColors](https://github.com/BlakeRMills/MoMAColors) and [MetBrewer](https://github.com/BlakeRMills/MetBrewer) (Blake R. Mills), [wesanderson](https://github.com/karthik/wesanderson) (Karthik Ram), [ghibli](https://github.com/ewenme/ghibli) (Ewen Henderson), [PNWColors](https://github.com/jakelawlor/PNWColors) (Jake Lawlor) and [chromotome](https://github.com/kgolid/chromotome) (Kjetil Midtgarden Golid), all MIT or CC0, for the palettes built into the Trends tab; [COLOURlovers](https://www.colourlovers.com) and [Lospec](https://lospec.com/palette-list) for the live ones.
+* [nice-color-palettes](https://github.com/Experience-Monks/nice-color-palettes) (Jam3) and [dictionary-of-colour-combinations](https://github.com/mattdesl/dictionary-of-colour-combinations) (Matt DesLauriers, Dain M. Blodorn Kim), [MoMAColors](https://github.com/BlakeRMills/MoMAColors) and [MetBrewer](https://github.com/BlakeRMills/MetBrewer) (Blake R. Mills), [wesanderson](https://github.com/karthik/wesanderson) (Karthik Ram), [ghibli](https://github.com/ewenme/ghibli) (Ewen Henderson), [PNWColors](https://github.com/jakelawlor/PNWColors) (Jake Lawlor) and [chromotome](https://github.com/kgolid/chromotome) (Kjetil Midtgarden Golid), all MIT or CC0, for the palettes built into the Trends tab, including the favourites of [COLOURlovers](https://www.colourlovers.com); [Lospec](https://lospec.com/palette-list) for the live ones.
 
 ## Licence
 [MIT](LICENSE). In short: do whatever you want with the scripts, and keep in mind that they have been coded by a stupid biochemist (for that matter me).
