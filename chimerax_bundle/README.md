@@ -1,6 +1,6 @@
 # MolNympheas
 
-A colour palette picker for ChimeraX: scientific colormaps, 33 harmony rules, 1663 ready-made palettes,
+A colour palette picker for ChimeraX: scientific colormaps, 33 harmony rules, 1755 ready-made palettes,
 custom palettes, and a colour-vision check.
 
 Open it from **Tools > Depiction > MolNympheas**, or type `molnympheas`.

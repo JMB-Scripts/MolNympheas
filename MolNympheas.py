@@ -76,8 +76,8 @@ VERSIONING:
 
 28-12-2026: V6.1.0 (Trends)
     - New Trends tab: browse palettes made by people. Lospec is read
-      live and cached for a day. 1663 palettes are built in and work offline: Met, MoMA,
-      Wes Anderson, Studio Ghibli, graphic design, landscapes, Sanzo Wada, community.
+      live and cached for a day. 1755 palettes are built in and work offline: Met, MoMA,
+      cinema (Wes Anderson, Ghibli, Tarantino, Lynch, 30 directors...), graphic design, landscapes, Sanzo Wada, community.
     - Mood filter and "Surprise me".
 
 28-12-2026: V6.2.0 (Installable)
@@ -857,6 +857,13 @@ def cmap_preview(entry, rev=False, k=40):
 #   MOMA_PALETTES : MoMAColors, Copyright (c) 2023 MoMAColors authors
 #   WES_PALETTES  : wesanderson, Copyright (c) 2022 Karthik Ram
 #   GHIBLI_PALETTES : ghibli, Copyright (c) 2020 Ewen Henderson
+#   DIRECTOR_PALETTES : awesome-director-color-palettes, Copyright (c) 2026 GladCut
+#   TARANTINO_PALETTES : tarantino, Copyright (c) 2021 Rui Qiu
+#   LYNCH_PALETTES : Lynch, Copyright (c) 2019-2020 Georgios Karamanis
+#   LALALAND_PALETTES : lalaland, Copyright (c) 2019 Simran Vatsa
+#   STARWARS_PALETTES : spaceMovie, Copyright (c) 2017 Christopher Hamm
+#   HORROR_PALETTES : bloodyR, Copyright (c) 2019 Jess S
+#   ASTER_PALETTES : ariaster, Copyright (c) 2026 Zack Horve
 #   CHROMOTOME_PALETTES : chromotome, Copyright (c) 2019 Kjetil Midtgarden Golid
 #   COMMUNITY_TOP : nice-color-palettes, Copyright (c) 2016 Jam3 (top palettes of COLOURlovers)
 #   WADA_*        : dictionary-of-colour-combinations, Copyright (c) 2020 Matt DesLauriers
@@ -1369,6 +1376,92 @@ GHIBLI_PALETTES = (
     "YesterdayLight:768185-7E8C97-88988D-9DAFC3-B1D5BB-ECE28B-C3DAEA "
     "YesterdayMedium:061A21-132E41-26432F-4D6D93-6FB382-DCCA2C-92BBD9"
 )
+DIRECTOR_PALETTES = (
+    "Alfred_Hitchcock:1A2332-3D5A6C-8B6914-C41E3A-2E4A38-D4C5A9 "
+    "David_Fincher:1A2E2A-3D4F4F-A89C3E-6B7B8A-8B1A1A-C9C0A5 "
+    "Denis_Villeneuve:6B6658-2C363F-C89B5A-8FA0A8-4A5240-D9C7A7 "
+    "Ridley_Scott:0A0F1A-1A3A5C-C9A84C-8B0000-2F4F4F-D4A574 "
+    "Wong_Kar-wai:1A0A1F-C41E3A-006B54-F4A460-4169E1-FFDAB9 "
+    "Christopher_Nolan:0C1420-2A4060-6E7580-C9A44C-7A5C3E-060A10 "
+    "Terrence_Malick:D4A574-8B6F47-2F4530-E8D5B7-C25A2A-F5E6C8 "
+    "Chloé_Zhao:C4AE78-8A7E66-D9C8A0-6B7366-E8DCC4-A68C6B Roger_Deakins:6B7B8C-C49A5C-2A2E33-D9CDB8-4A5568-8B6F47 "
+    "Andrei_Tarkovsky:4A5D52-6B7B6E-8B9A8D-C4B8A3-5A5248-2D3A34 "
+    "Robert_Bresson:E8E6E0-B8B5AE-8A8780-5C5A55-3A3835-C9C2B2 "
+    "Aki_Kaurismaki:4A6B8A-8B9DAF-C4B896-6B7D8E-D4C8A8-2E4A66 "
+    "Francis_Ford_Coppola:8B4513-DAA520-2F2F2F-800000-556B2F-1C1C1C "
+    "Zhang_Yimou:C41E3A-FFD700-228B22-000000-FFFFFF-8B4513 "
+    "Pedro_Almodovar:E30613-FFB347-4169E1-32CD32-FF69B4-8B4513 "
+    "Stanley_Kubrick:1A237E-B71C1C-212121-FFD54F-006064-FFFFFF "
+    "Ari_Aster:FFB300-8D6E63-33691E-B71C1C-FFF9C4-3E2723 Tim_Burton:4A148C-E65100-1A237E-1B5E20-B71C1C-212121 "
+    "Akira_Kurosawa:000000-FFFFFF-808080-C0C0C0-404040-E0E0E0 "
+    "Hayao_Miyazaki:4FC3F7-66BB6A-FFCC80-FFAB91-CE93D8-FFF9C4 "
+    "Bong_Joon-ho:2E7D32-5D4037-78909C-C62828-FFD54F-263238 Satoshi_Kon:E91E63-00BCD4-FFC107-7B1FA2-455A64-FCE4EC "
+    "Wes_Anderson:F48FB1-FFCC80-81C784-64B5F6-BA68C8-FFAB91 "
+    "Makoto_Shinkai:4FC3F7-FF8A65-BA68C8-FFF9C4-7986CB-81C784 "
+    "Shunji_Iwai:F8BBD0-FFCC80-90CAF9-A5D6A7-FFFFFF-D7CCC8 "
+    "Sofia_Coppola:F48FB1-78909C-FFCC80-90CAF9-BA68C8-FFFFFF "
+    "Celine_Sciamma:4FC3F7-A5D6A7-FFCC80-F8BBD0-8D6E63-FFFFFF "
+    "Yasujiro_Ozu:8D6E63-BCAAA4-78909C-A1887F-FFF9C4-546E7A Edward_Yang:546E7A-455A64-8D6E63-FFD54F-0288D1-BCAAA4 "
+    "Abbas_Kiarostami:FFD54F-8D6E63-78909C-A5D6A7-BCAAA4-FFF9C4"
+)
+TARANTINO_PALETTES = (
+    "Reservoir_Dogs:602311-46253B-504D6C-896161-7183AB-DDB7C6-0E0000 "
+    "Pulp_Fiction:19172C-E3C0A2-A54F50-A12A32-2F3279-3FB5C9-F9D067 "
+    "Kill_Bill_Vol_1:913077-245C59-477CCC-8B8EB1-68690B-D7DA4C-1F3D7B "
+    "Kill_Bill_Vol_2:5C5739-FAF0CF-707B5D-DCDDD5-312208 "
+    "Jackie_Brown:646A7A-AFC3DC-4F5A5B-AB795F-A99438-B6523B-33201F "
+    "Death_Proof:2A0B0C-7E3C2E-A25137-B76F41-977367-395459-B27D77-E0B887 "
+    "Inglourious_Basterds:59590F-0D0D0D-8A7A23-374142-A5A95F-696E68 "
+    "Django_Unchained:8B8A85-A49D8B-904C04-7791A8-1C0801 "
+    "The_Hateful_Eight:050010-191416-342C27-32170A-48221B-765437-9C9582-8C6602-650100 "
+    "Once_Upon_a_Time_in_Hollywood:0F253A-253D43-341176-015C89-64828A-CD5873-D4008F-A60400-612620-976202"
+)
+LYNCH_PALETTES = (
+    "Blue_Velvet:2220BD-CF3C3D-523235-C1C6E7-333055 Dune:1A1454-CAAE51-826054-928FA1-840F38 "
+    "Lost_Highway:DAE9E9-F2D85D-C0A4AE-3C2826-4F85B8 Mulholland_Drive:3D87B5-000235-997B66-AC3539-545671 "
+    "Twin_Peaks:332F2F-E74F4F-009667-74BDB7-F9E9E9 Wild_At_Heart:CD5C90-E5BF5C-771637-A5905F-515767"
+)
+LALALAND_PALETTES = (
+    "City_of_Stars_1:FFF3CB-C1ADDD-9E5393-284267-CBF7F7 City_of_Stars_2:E3B190-91398D-4CA983-00023F "
+    "Lighthouse_Cafe:10406B-3971A8-B4FFFF-D25E84-6D9FDA Seb’s:A37A6B-746BBB-B10056-0027AA-00095A "
+    "Summer:009A0A-B5EB00-FFE000-C80008-BB5378-9291E2 Epilogue_1:00ADFF-135FA7-000068-642260-BF3F2A-F99403 "
+    "California:002299-4585AF-94A200-BAA7C3-FFC100-FF7900-B00A17 "
+    "Lovely_Night:7F4A85-D97F91-FAD053-C40704-A5AEE3-6259CB-002E8A "
+    "Epilogue_2:001583-590D5D-A02F81-D094B1-3EACC4-827BF5-FFC26C-FF7168 "
+    "Traffic:43302B-603A7F-567695-82A5BA-9FE1E4-D4CCBF-FFE594-EA922B-B81D29"
+)
+STARWARS_PALETTES = (
+    "The_Phantom_Menace:D6C078-897320-AE191D-ACBBC2-881C1E-90CFEA-DDDEEE-F9A31D "
+    "Attack_of_the_Clones:D6C078-897320-372324-6F3A3F-E7A944-006DB2-A9D9FE-6B6B56 "
+    "Revenge_of_the_Sith:D6C078-897320-525252-787878-9E291C-F16B28-B7DDF1-006DB2 "
+    "A_New_Hope:D6C078-F1B084-9E5960-0C5BA0-5E9FDD-433011-FCFEFF-C38348 "
+    "The_Empire_Strikes_Back:CCB361-E89F6F-72142A-A00F19-90931C-0B1428-A9D9FE-123C90 "
+    "Return_of_the_Jedi:CCB361-E89F6F-1E5321-69A85F-459C2C-4A2A00-A00F19-106382 "
+    "The_Force_Awakens:CCB361-A10000-D90008-51B6ED-41E19A-B09971-985C18-BBAE95"
+)
+HORROR_PALETTES = (
+    "The_Shining:B2471B-923009-6C150A-55120A-37200E The_Silence_of_the_Lambs:100C0B-371A16-470D01-7F3623-DCB8A2 "
+    "The_Exorcist_1:0C0D11-12121C-242843-363C5C-626EA2-7E87C0-C3B2ED "
+    "The_Exorcist_2:242843-615EB5-626EA2-C3B2ED-666D61-98A095-B1BA1F-D5DA91 "
+    "Suspiria_1:0D0503-2A0A0B-490C13-CF2E4F-CA5D7D-DEC6D4 Suspiria_2:2A0A0B-CF2E4F-2D3573-CA5D7D-DEC6D4-490C13 "
+    "The_Neon_Demon_1:181D33-19334E-0C4C65-0A667D-0B899F-13A6C2 The_Neon_Demon_2:0A0509-170B19-3C1019-641616 "
+    "Get_Out:16110E-240726-2B0820-431B40-62238D-573895-3A5465 "
+    "Excision_1:501C0F-9C3C24-D08158-DCCEB4-67A6B7-57919D-2F605D "
+    "Excision_2:D08158-57919D-9C3C24-2F605D-501C0F-67A6B7 "
+    "Dawn_of_the_Dead:B2A9AA-0A0509-5B5638-E2DBAD-22260B-AA8B76-4E1D0F-E9E5E2 "
+    "The_Texas_Chain_Saw_Massacre:040605-684A42-44272B-521826-793037-A36363-A08888-444B3B-26372D-18222B "
+    "Nosferatu:000000-192533-2F455D-486682-485663-908976-747567-645B4C-60424A-F1D690"
+)
+ASTER_PALETTES = (
+    "Hereditary_1:EBAB87-EC9C39-A66329-A64521-592411 Hereditary_2:4A4732-4F6E56-AD994A-8C4545-2B4A55-6D505A "
+    "Hereditary_3:122627-416048-F2E963-D9851E-523215 Hereditary_4:8C2920-D76334-364F28-7C9118-B68A63 "
+    "Midsommar_1:CB0100-7AB53D-F9CB00-F66A0B-1C47B7-DD0489 Midsommar_2:EFBB29-FF5E2A-D42A1D-9B1F17-401111 "
+    "Midsommar_3:766FA6-8594A9-4F686B-AD8A2A-C1BCB2 Midsommar_4:4679A6-BFCDD0-86816B-AA7C6C-36312D "
+    "Beau_Is_Afraid_1:0B0560-4C7AAD-D6B575-F27405-A5120F Beau_Is_Afraid_2:BDD3E0-324001-808C23-B8BF7E-D92B04 "
+    "Beau_Is_Afraid_3:9B2E35-387148-114C89-CAB851-8B4928 Beau_Is_Afraid_4:F2EB85-625125-D9C0BA-402A2D-0D0D0D "
+    "Eddington_1:485249-6E705A-D3C598-D98346-D93720 Eddington_2:779C95-3B5355-A97162-73392C-736D68 "
+    "Eddington_3:0477BF-F20505-6A152C-137850-6F4106"
+)
 PNW_PALETTES = (
     "Starfish:24492E-015B58-2C6184-59629B-89689D-BA7999-E69B99 "
     "Shuksan:33271E-74677E-AC8EAB-D7B1C5-EBBDC8-F2CEC7-F8E3D1-FEFBE9 Bay:00496F-0F85A0-EDD746-ED8B00-DD4124 "
@@ -1497,6 +1590,11 @@ def _named_builtin(text, by):
     return out
 
 
+def _cinema_builtin(text, by):
+    """Read 'Kill_Bill_Vol_1:HEX-HEX ...': the names are already written as they should be shown."""
+    return [trend_item(n.replace("_", " "), c.split("-"), by) for n, c in (w.split(":") for w in text.split())]
+
+
 def _parse_lospec(data):
     out = []
     for p in data["palettes"]:
@@ -1515,10 +1613,17 @@ _LO = ("https://lospec.com/palette-list/load?colorNumberFilterType=max&colorNumb
 TREND_SOURCES = {
     "all": ("All", "Every built-in palette", [], None, None),
     "lospec": ("Live", "Lospec · newest", [_LO.format(i) for i in range(5)], None, _parse_lospec),
-    "met": ("Art & cinema", "Metropolitan Museum", [], lambda: _named_builtin(MET_PALETTES, "MetBrewer"), None),
-    "moma": ("Art & cinema", "Museum of Modern Art", [], lambda: _named_builtin(MOMA_PALETTES, "MoMAColors"), None),
-    "wes": ("Art & cinema", "Wes Anderson films", [], lambda: _named_builtin(WES_PALETTES, "wesanderson"), None),
-    "ghibli": ("Art & cinema", "Studio Ghibli films", [], lambda: _named_builtin(GHIBLI_PALETTES, "ghibli"), None),
+    "met": ("Art", "Metropolitan Museum", [], lambda: _named_builtin(MET_PALETTES, "MetBrewer"), None),
+    "moma": ("Art", "Museum of Modern Art", [], lambda: _named_builtin(MOMA_PALETTES, "MoMAColors"), None),
+    "wes": ("Cinema", "Wes Anderson films", [], lambda: _named_builtin(WES_PALETTES, "wesanderson"), None),
+    "ghibli": ("Cinema", "Studio Ghibli films", [], lambda: _named_builtin(GHIBLI_PALETTES, "ghibli"), None),
+    "directors": ("Cinema", "Film directors", [], lambda: _cinema_builtin(DIRECTOR_PALETTES, "GladCut"), None),
+    "tarantino": ("Cinema", "Quentin Tarantino films", [], lambda: _cinema_builtin(TARANTINO_PALETTES, "tarantino"), None),
+    "lynch": ("Cinema", "David Lynch films", [], lambda: _cinema_builtin(LYNCH_PALETTES, "Lynch"), None),
+    "aster": ("Cinema", "Ari Aster films", [], lambda: _cinema_builtin(ASTER_PALETTES, "ariaster"), None),
+    "lalaland": ("Cinema", "La La Land", [], lambda: _cinema_builtin(LALALAND_PALETTES, "lalaland"), None),
+    "starwars": ("Cinema", "Star Wars films", [], lambda: _cinema_builtin(STARWARS_PALETTES, "spaceMovie"), None),
+    "horror": ("Cinema", "Horror films", [], lambda: _cinema_builtin(HORROR_PALETTES, "bloodyR"), None),
     "chromotome": ("Design & nature", "Graphic design & illustration", [],
                    lambda: _named_builtin(CHROMOTOME_PALETTES, "chromotome"), None),
     "wada": ("Design & nature", "Sanzo Wada · 1930s Japan", [], _wada_builtin, None),
