@@ -76,8 +76,8 @@ VERSIONING:
 
 28-12-2026: V6.1.0 (Trends)
     - New Trends tab: browse palettes made by people. Lospec is read
-      live and cached for a day. 1755 palettes are built in and work offline: Met, MoMA,
-      cinema (Wes Anderson, Ghibli, Tarantino, Lynch, 30 directors...), graphic design, landscapes, Sanzo Wada, community.
+      live and cached for a day. 1776 palettes are built in and work offline: Met, MoMA,
+      cinema (Wes Anderson, Ghibli, The Lord of the Rings, Alien, 30 directors...), graphic design, landscapes, Sanzo Wada, community.
     - Mood filter and "Surprise me".
 
 28-12-2026: V6.2.0 (Installable)
@@ -85,6 +85,7 @@ VERSIONING:
     - PyMOL plugin: install MolNympheas.py with the Plugin Manager. It checks GitHub once a
       day at most and offers new versions. Nothing is installed without a click.
     - Share card: a picture of the structure with its palette, ready to post.
+    - Custom reads JSON, GIMP, Adobe, CSS, CSV and hex lists, from a file or pasted.
     - Works with PySide6, which ChimeraX uses since version 1.13.
     - The Render tab (PyMeraX) is hidden while it is being reworked.
     - MIT license.
@@ -862,6 +863,10 @@ def cmap_preview(entry, rev=False, k=40):
 #   LYNCH_PALETTES : Lynch, Copyright (c) 2019-2020 Georgios Karamanis
 #   LALALAND_PALETTES : lalaland, Copyright (c) 2019 Simran Vatsa
 #   STARWARS_PALETTES : spaceMovie, Copyright (c) 2017 Christopher Hamm
+#   LOTR_PALETTES : lotr, Copyright (c) 2025 Chayce Reed
+#   PARK_* : ThemePark, Copyright (c) 2023 Matthew B. Jané
+#   NOSTROMO_PALETTES : Nostromo, Copyright (c) 2025 Garrett Vorbeck
+#   MUTHUR_PALETTES : omarchy-weyland-yutani-theme, Copyright (c) 2026 Alex Baidan
 #   HORROR_PALETTES : bloodyR, Copyright (c) 2019 Jess S
 #   ASTER_PALETTES : ariaster, Copyright (c) 2026 Zack Horve
 #   CHROMOTOME_PALETTES : chromotome, Copyright (c) 2019 Kjetil Midtgarden Golid
@@ -1462,6 +1467,37 @@ ASTER_PALETTES = (
     "Eddington_1:485249-6E705A-D3C598-D98346-D93720 Eddington_2:779C95-3B5355-A97162-73392C-736D68 "
     "Eddington_3:0477BF-F20505-6A152C-137850-6F4106"
 )
+LOTR_PALETTES = (
+    "The_Shire:D4C089-C1AE7B-A6A65B-839D58-5E8A40-4A7A35-325324 "
+    "Mordor:FC262A-C1181E-9A1317-770608-540406-340304-160102 "
+    "Rivendell:6ED7D7-38B8CE-3398C3-2975D8-1D4EE2-0736C3-020684 "
+    "Minas_Morgul:7DE8B3-56B987-3C9669-467960-445B50-3D3D3D-1E1E1E "
+    "Aragorn:ABB4C5-8193B6-5A719C-325494-052E79-041979-010B54 "
+    "Samwise:E67EA4-C65B82-B1446C-9F2C56-831A40-630C2C-3C0318 "
+    "Legolas:EEEF20-D4D700-BFD200-80B918-55A630-468927-2D5E17 "
+    "Gollum:89ADAE-70AFA4-57A39E-2C8686-196572-0A435B-002B39 "
+    "Sauron:B18500-B16400-B04D01-C1181E-8A0507-500405-1F0202"
+)
+PARK_LOTR = (
+    "Middle-earth:E0DCCE-AB8D59-6BB49E-89B498-559468-34684F Eye_of_Sauron:FCD882-E8A578-DF7B75-4E2828-180109"
+)
+PARK_ALIEN = (
+    "Alien:000000-81CF47-CAF6A7-ACF570-76D52F-1D6001"
+)
+NOSTROMO_PALETTES = (
+    "Nostromo:E8D8A3-C28C5C-B06C5A-9C7A99-6B8CA4-7A8F71-A8A8A8"
+)
+MUTHUR_PALETTES = (
+    "Mother_(MU-TH-UR_6000):1F281F-4CAF6D-00FF41-B8FFC8-FFB000-FF8C1A-FF3B30"
+)
+PARK_FILMS = (
+    "Dune:220F08-471C09-642F07-A2510F-B67523-DAA849-F3D867-FFEA7F Avatar:0F2347-1C3F6E-2E67A0-5AACCF-EFFC93 "
+    "Barbie:A62675-FDF6FA-D74EA2-F5D1E6-EEB4D7-BF2986 "
+    "Oppenheimer:FDC232-FD8532-FD4B32-222222-EEB4D7-6B6B6B-000000 "
+    "The_Terminator:000000-5A5A5A-FF0000-F69697-D31A38-B11226-800808 "
+    "Finding_Nemo:E9F4FB-FE691D-015DC2-FCDD2E-7867A0-BE1D57-798A5A-005478-1B1A3D "
+    "Spider-Man:101010-DE0619-E27B78-E55751-601A18-333399"
+)
 PNW_PALETTES = (
     "Starfish:24492E-015B58-2C6184-59629B-89689D-BA7999-E69B99 "
     "Shuksan:33271E-74677E-AC8EAB-D7B1C5-EBBDC8-F2CEC7-F8E3D1-FEFBE9 Bay:00496F-0F85A0-EDD746-ED8B00-DD4124 "
@@ -1570,6 +1606,102 @@ def trend_item(name, colors, by=""):
     return {"name": name or "Untitled", "colors": cols, "by": by}
 
 
+PALETTE_FILES = "Palettes (*.json *.gpl *.ase *.txt *.hex *.csv *.pal *.css);;All Files (*)"
+_NUM = r"(\d{1,3}(?:\.\d+)?)"
+
+
+def _json_colour(x):
+    """A colour written as 'AABBCC', [r, g, b] or {"hex": ...}. Returns '#AABBCC' or None."""
+    if isinstance(x, str):
+        v = x.strip()
+        return norm_hex(v[:7] if re.fullmatch(r"#[0-9A-Fa-f]{8}", v) else v)
+    if isinstance(x, dict):
+        for k in ("hex", "color", "colour", "value", "rgb"):
+            if k in x:
+                return _json_colour(x[k])
+        return _json_colour([x[k] for k in "rgb"]) if all(k in x for k in "rgb") else None
+    if isinstance(x, list) and len(x) in (3, 4) and all(type(v) in (int, float) for v in x):
+        unit = any(type(v) is float for v in x[:3]) and max(x[:3]) <= 1
+        return rgb_to_hex(*(clamp(v / (1 if unit else 255), 0, 1) for v in x[:3])).upper()
+    return None
+
+
+def _json_palettes(x, name="", depth=0):
+    """Every list of colours inside a JSON document, whatever its layout."""
+    if depth > 6 or not isinstance(x, (list, dict)):
+        return []
+    items = x if isinstance(x, list) else list(x.values())
+    cols = [_json_colour(v) for v in items]
+    if len(cols) > 1 and None not in cols:
+        return [(name, cols)]
+    if isinstance(x, list):
+        return [p for v in items for p in _json_palettes(v, name, depth + 1)]
+    own = next((x[k] for k in ("name", "title", "palette_name") if isinstance(x.get(k), str)), "")
+    cols = [(k, _json_colour(v)) for k, v in x.items() if isinstance(v, str) and v.strip().startswith("#")]
+    out = [(own or name, [c for _, c in cols])] if len(cols) > 1 and all(c for _, c in cols) else []
+    for k, v in x.items():
+        out += _json_palettes(v, own or (name if k in ("colors", "colours", "palettes", "swatches") else str(k)), depth + 1)
+    return out
+
+
+def _ase_palettes(raw):
+    """Adobe Swatch Exchange: groups of RGB, grey or CMYK swatches (Lab is skipped)."""
+    out, pos, cur = [], 12, ("", [])
+    for _ in range(struct.unpack(">I", raw[8:12])[0]):
+        kind, size = struct.unpack(">HI", raw[pos:pos + 6])
+        body, pos = raw[pos + 6:pos + 6 + size], pos + 6 + size
+        if kind not in (0x0001, 0xC001):
+            continue
+        n = 2 + 2 * struct.unpack(">H", body[:2])[0]
+        if kind == 0xC001:
+            out.append(cur)
+            cur = (body[2:n].decode("utf-16be", "replace").rstrip("\0"), [])
+            continue
+        model, body = body[n:n + 4], body[n + 4:]
+        if model == b"RGB ":
+            rgb = struct.unpack(">3f", body[:12])
+        elif model == b"CMYK":
+            c, m, y, k = struct.unpack(">4f", body[:16])
+            rgb = [(1 - v) * (1 - k) for v in (c, m, y)]
+        elif model.upper() == b"GRAY":
+            rgb = struct.unpack(">f", body[:4]) * 3
+        else:
+            continue
+        cur[1].append(rgb_to_hex(*(clamp(v, 0, 1) for v in rgb)).upper())
+    return out + [cur]
+
+
+def read_palettes(raw, name=""):
+    """Palettes found in a file or in pasted text: JSON, GIMP .gpl, Adobe .ase, JASC .pal, CSS, CSV or plain hex codes.
+
+    Returns [(name, ['#AABBCC', ...]), ...], without repeated colours.
+    """
+    if raw[:4] == b"ASEF":
+        found = _ase_palettes(raw)
+    else:
+        text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", "replace")
+        found = None
+        try:
+            found = _json_palettes(json.loads(text))
+        except ValueError:
+            pass
+        if not found:
+            m = re.search(r"(?mi)^Name:\s*(.+)$", text) if text.startswith("GIMP Palette") else None
+            triples = [re.match(rf"\s*{_NUM}[\s,;]+{_NUM}[\s,;]+{_NUM}(?![\d.])", ln) for ln in text.splitlines()]
+            triples = [t.groups() for t in triples if t]
+            if not m and not text.startswith(("GIMP Palette", "JASC-PAL")):
+                hexes = re.findall(r"#([0-9A-Fa-f]{6})(?:[0-9A-Fa-f]{2})?(?![0-9A-Za-z])|#([0-9A-Fa-f]{3})(?![0-9A-Za-z])", text)
+                hexes = [a or b for a, b in hexes] or [
+                    x[-6:] for x in re.findall(r"(?<![0-9A-Za-z])(?:0x|FF)?[0-9A-Fa-f]{6}(?![0-9A-Za-z])", text)]
+                triples = triples if not hexes else []
+                triples = triples or ([] if hexes else re.findall(rf"rgba?\(\s*{_NUM}[\s,]+{_NUM}[\s,]+{_NUM}", text))
+                found = [("", [norm_hex(h) for h in hexes])]
+            if triples:
+                found = [(m.group(1).strip() if m else "",
+                          [rgb_to_hex(*(clamp(float(v) / 255, 0, 1) for v in t)).upper() for t in triples])]
+    return [(" ".join(n.split())[:80] or name, list(dict.fromkeys(c))) for n, c in found or [] if c]
+
+
 def _community_builtin():
     return [trend_item(f"Favourite {i}", p.split("-"), "COLOURlovers") for i, p in enumerate(COMMUNITY_TOP.split(), 1)]
 
@@ -1618,12 +1750,18 @@ TREND_SOURCES = {
     "wes": ("Cinema", "Wes Anderson films", [], lambda: _named_builtin(WES_PALETTES, "wesanderson"), None),
     "ghibli": ("Cinema", "Studio Ghibli films", [], lambda: _named_builtin(GHIBLI_PALETTES, "ghibli"), None),
     "directors": ("Cinema", "Film directors", [], lambda: _cinema_builtin(DIRECTOR_PALETTES, "GladCut"), None),
+    "lotr": ("Cinema", "The Lord of the Rings", [],
+             lambda: _cinema_builtin(LOTR_PALETTES, "lotr") + _cinema_builtin(PARK_LOTR, "ThemePark"), None),
+    "alien": ("Cinema", "Alien", [],
+              lambda: _cinema_builtin(PARK_ALIEN, "ThemePark") + _cinema_builtin(NOSTROMO_PALETTES, "Garrett Vorbeck") +
+              _cinema_builtin(MUTHUR_PALETTES, "Alex Baidan"), None),
     "tarantino": ("Cinema", "Quentin Tarantino films", [], lambda: _cinema_builtin(TARANTINO_PALETTES, "tarantino"), None),
     "lynch": ("Cinema", "David Lynch films", [], lambda: _cinema_builtin(LYNCH_PALETTES, "Lynch"), None),
     "aster": ("Cinema", "Ari Aster films", [], lambda: _cinema_builtin(ASTER_PALETTES, "ariaster"), None),
     "lalaland": ("Cinema", "La La Land", [], lambda: _cinema_builtin(LALALAND_PALETTES, "lalaland"), None),
     "starwars": ("Cinema", "Star Wars films", [], lambda: _cinema_builtin(STARWARS_PALETTES, "spaceMovie"), None),
     "horror": ("Cinema", "Horror films", [], lambda: _cinema_builtin(HORROR_PALETTES, "bloodyR"), None),
+    "films": ("Cinema", "More films", [], lambda: _cinema_builtin(PARK_FILMS, "ThemePark"), None),
     "chromotome": ("Design & nature", "Graphic design & illustration", [],
                    lambda: _named_builtin(CHROMOTOME_PALETTES, "chromotome"), None),
     "wada": ("Design & nature", "Sanzo Wada · 1930s Japan", [], _wada_builtin, None),
@@ -3449,7 +3587,8 @@ HELP = {
               "<li><b>+</b> adds a colour. Double-click a colour, or use its pencil icon, to type or paste a hex code.</li>"
               "<li>Right-click a colour to pick it from a colour dialog, paste from the clipboard, duplicate or delete it.</li>"
               "<li>From Colormaps, Harmony or Trends, double-click any colour to copy that whole palette here for editing.</li>"
-              "<li><b>Load JSON</b> opens a saved palette. Export (download icon) saves JSON, Adobe ASE, or PyMOL / "
+              "<li><b>Import…</b> reads JSON, GIMP .gpl, Adobe .ase, CSS, CSV or a plain list of hex codes. <b>Paste</b> does "
+              "the same with copied text.</li><li>Export (download icon) saves JSON, a hex list, Adobe ASE, or PyMOL / "
               "ChimeraX scripts.</li></ul>" + _GEST,
     "render": "<b>Render</b><p>Rendering presets for the whole PyMOL session, inspired by ChimeraX's look. They change "
               "lighting, shadows and background, not your colours.</p><ul>"
@@ -3852,10 +3991,13 @@ class MolNympheasUI(QtWidgets.QMainWindow):
 
     def _panel_custom(self):
         w, lay = self._panel()
-        load = mk_btn("Load JSON", icon="upload")
-        load.clicked.connect(self.load_json)
+        load, paste = mk_btn("Import…", icon="upload"), mk_btn("Paste", icon="copy")
+        load.setToolTip("Open a palette file: JSON, GIMP .gpl, Adobe .ase, .pal, CSS, CSV or a list of hex codes")
+        paste.setToolTip("Read every hex code in the copied text, or a coolors.co address")
+        load.clicked.connect(self.load_palette)
+        paste.clicked.connect(self.paste_palette)
         lay.addLayout(hbox(mk_label("Build a palette tile by tile. Double-click a tile to type a hex code.", "hint"),
-                           None, load))
+                           None, paste, load))
         return w
 
     def _panel_render(self):
@@ -4741,6 +4883,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
     def export_menu(self):
         m = QtWidgets.QMenu(self)
         m.addAction("JSON\t.json").triggered.connect(self.save_json)
+        m.addAction("Hex list\t.txt").triggered.connect(self.save_hex)
         m.addAction("Adobe swatches\t.ase").triggered.connect(self.export_ase)
         m.addSeparator()
         m.addAction("PyMOL script\t.pml").triggered.connect(lambda: self.export_script("pml"))
@@ -4771,21 +4914,55 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         except Exception as e:
             self.say(f"<span style='color:{BAD}'>Could not save: {esc(e)}</span>")
 
-    def load_json(self):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Load palette", "", "JSON Files (*.json);;All Files (*)")
+    def save_hex(self):
+        path = self._save_path("Save hex list", "molnympheas_palette.txt", "Text Files (*.txt)")
         if not path:
             return
         try:
-            with open(path) as f:
-                data = json.load(f)
-            cols = [norm_hex(c) for c in data.get("colors", [])]
-            cols = [c for c in cols if c]
-            if not cols:
-                raise ValueError("no hex colours found under 'colors'")
-            self.set_pal("custom", cols)
-            self.say(f"Loaded {len(cols)} colours into Custom.")
+            with open(path, "w") as f:
+                f.write("\n".join(self.cur_pal()) + "\n")
+            self.say(f"Saved {len(self.cur_pal())} colours to {esc(path)}")
         except Exception as e:
-            self.say(f"<span style='color:{BAD}'>Could not load {esc(path)}: {esc(e)}</span>")
+            self.say(f"<span style='color:{BAD}'>Could not save: {esc(e)}</span>")
+
+    def load_palette(self):
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Import a palette", "", PALETTE_FILES)
+        if not path:
+            return
+        try:
+            if os.path.getsize(path) > TREND_MAX_BYTES:
+                raise ValueError("the file is too large for a palette")
+            with open(path, "rb") as f:
+                raw = f.read()
+            self.import_palettes(read_palettes(raw, os.path.splitext(os.path.basename(path))[0]))
+        except Exception as e:
+            self.say(f"<span style='color:{BAD}'>Could not read {esc(path)}: {esc(e)}</span>")
+
+    def paste_palette(self):
+        text = QtWidgets.QApplication.clipboard().text()
+        try:
+            self.import_palettes(read_palettes(text[:TREND_MAX_BYTES].encode("utf-8", "replace"), "Pasted palette"))
+        except Exception as e:
+            self.say(f"<span style='color:{BAD}'>Could not read the clipboard: {esc(e)}</span>")
+
+    def import_palettes(self, found):
+        """Put a palette in Custom, asking which one when there are several."""
+        if not found:
+            self.say("No colours were found. Hex codes such as #69D2E7 always work.")
+            return
+        name, cols = found[0]
+        if len(found) > 1:
+            names = [f"{i}. {n or 'Untitled'} ({len(c)} colours)" for i, (n, c) in enumerate(found, 1)]
+            pick, ok = QtWidgets.QInputDialog.getItem(self, "Import a palette", "Which palette?", names, 0, False)
+            if not ok:
+                return
+            name, cols = found[names.index(pick)]
+        total = len(cols)
+        if total > 30:  # as many as the other tabs allow, spread over the whole list
+            cols = [cols[round(i * (total - 1) / 29)] for i in range(30)]
+        self.set_pal("custom", cols)
+        self.say(f"Loaded {len(cols)} of {total} colours from {esc(name)}." if total > 30 else
+                 f"Loaded {total} colours from {esc(name)}.")
 
     def export_script(self, kind):
         pal = self.cur_pal()

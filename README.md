@@ -64,7 +64,7 @@ The "Water Lily" Redesign
 Trends
     - New Trends tab: browse ready-made palettes chosen by people.
     - Live list from Lospec (newest), cached for a day.
-    - Built in, works offline: 1755 palettes from paintings (Met, MoMA), films (Wes Anderson, Studio Ghibli, Tarantino, Lynch, Ari Aster, La La Land, Star Wars, horror, 30 directors),
+    - Built in, works offline: 1776 palettes from paintings (Met, MoMA), films (Wes Anderson, Studio Ghibli, The Lord of the Rings, Alien, Tarantino, Lynch, Ari Aster, La La Land, Star Wars, horror, 30 directors),
       graphic design, landscapes, Sanzo Wada's 1930s colour combinations and community favourites.
     - Mood filter (pastel, vivid, dark, warm...) and "Surprise me". The eye icon shows any palette as colour-blind viewers see it.
  
@@ -74,6 +74,7 @@ Installable
     - ChimeraX bundle with a Tools menu entry and a `molnympheas` command.
     - PyMOL plugin that offers new versions.
     - Share card: a picture of the structure with its palette, ready to post.
+    - Custom reads JSON, GIMP, Adobe, CSS, CSV and hex lists, from a file or pasted.
     - Works with PySide6, which ChimeraX uses since version 1.13.
     - The Render tab (PyMeraX) is hidden while it is being reworked.
     - MIT license.
@@ -148,7 +149,7 @@ It has been named in honor of Claude Monet's *Nymphéas* (Water Lilies) and his 
 * Gemini, as i'm still a "tanche" in python
 * Shyam Saladi, whose original pymol_viridis script (go visit his github) served as the starting inspiration for this project.
 
-* Cinema: [awesome-director-color-palettes](https://github.com/andrew123431/awesome-director-color-palettes), [tarantino](https://github.com/rexarski/tarantino), [Lynch](https://github.com/gkaramanis/Lynch), [ariaster](https://github.com/zhorve/ariaster), [lalaland](https://github.com/simranvatsa/lalaland), [spaceMovie](https://github.com/butterflyology/spaceMovie), [bloodyR](https://github.com/phillynerd/bloodyR).
+* Cinema: [awesome-director-color-palettes](https://github.com/andrew123431/awesome-director-color-palettes), [tarantino](https://github.com/rexarski/tarantino), [Lynch](https://github.com/gkaramanis/Lynch), [ariaster](https://github.com/zhorve/ariaster), [lalaland](https://github.com/simranvatsa/lalaland), [spaceMovie](https://github.com/butterflyology/spaceMovie), [bloodyR](https://github.com/phillynerd/bloodyR), [lotr](https://github.com/chaycereed/lotr), [ThemePark](https://github.com/MatthewBJane/ThemePark), [Nostromo](https://github.com/gvorbeck/Nostromo), [omarchy-weyland-yutani-theme](https://github.com/abaidan/omarchy-weyland-yutani-theme).
 * [nice-color-palettes](https://github.com/Experience-Monks/nice-color-palettes) (Jam3) and [dictionary-of-colour-combinations](https://github.com/mattdesl/dictionary-of-colour-combinations) (Matt DesLauriers, Dain M. Blodorn Kim), [MoMAColors](https://github.com/BlakeRMills/MoMAColors) and [MetBrewer](https://github.com/BlakeRMills/MetBrewer) (Blake R. Mills), [wesanderson](https://github.com/karthik/wesanderson) (Karthik Ram), [ghibli](https://github.com/ewenme/ghibli) (Ewen Henderson), [PNWColors](https://github.com/jakelawlor/PNWColors) (Jake Lawlor) and [chromotome](https://github.com/kgolid/chromotome) (Kjetil Midtgarden Golid), all MIT or CC0, for the palettes built into the Trends tab, including the favourites of [COLOURlovers](https://www.colourlovers.com); [Lospec](https://lospec.com/palette-list) for the live ones.
 
 ## Licence
