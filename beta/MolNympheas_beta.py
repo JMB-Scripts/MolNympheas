@@ -1,4 +1,4 @@
-# Version: 6.3.0-beta1 (test version, kept apart from the official MolNympheas)
+# Version: 6.3.0-beta2 (test version, kept apart from the official MolNympheas)
 # Author: JMB-Scripts
 # License: MIT
 # URL: https://github.com/JMB-Scripts/MolNympheas
@@ -114,7 +114,7 @@ import urllib.error
 import urllib.request
 
 # Not __version__: PyMOL's `run` executes this file inside the pymol module.
-APP_VERSION = "6.3.0-beta1"  # not a plain number, so no updater ever replaces this file
+APP_VERSION = "6.3.0-beta2"  # not a plain number, so no updater ever replaces this file
 REPO = "JMB-Scripts/MolNympheas"
 RENDER_TAB = False  # PyMeraX is still in development: set to True to show the Render tab in PyMOL
 
@@ -3383,6 +3383,9 @@ def make_materials():
     from pymol.cgo import BEGIN, TRIANGLES, COLOR, NORMAL, VERTEX, END
 
     MAX_TRIANGLES = 500000  # about 600 MB of memory while loading
+    DETAIL = {"fast": (0, 0), "normal": (0, 1), "fine": (1, 1)}  # surface_quality, times each triangle is split
+    TEXTURES = os.path.join(os.path.expanduser("~"), ".molnympheas-beta", "textures")
+    TILE = 30.0  # angstrom covered by one picture at pattern size 1
 
     # ------------------------------------------------------------- noise
     def rnd(i, j, k, s=0):
@@ -3470,40 +3473,43 @@ def make_materials():
                  "wood": (wood, None, .15), "marble": (marble, (.97, .96, .94), .6)}
 
     # -------------------------------------------------------------- mesh
-    def rows(text, key):
-        flat = np.array([ln.split()[1:4] for ln in text.split("\n") if ln.startswith(key)], float)
-        return flat.reshape(-1, 3, 3)
-
-    def export_mesh(sel, rep, fine):
+    def export_mesh(sel, rep, quality):
         """Triangles of a representation, in the coordinates of the structure."""
         view, tmp = cmd.get_view(), "_mn_tmp"
         shown = cmd.get_names("all", enabled_only=1)
-        zoom = cmd.get("auto_zoom")
+        zoom, still = cmd.get("auto_zoom"), cmd.get("suspend_updates")
         try:
+            cmd.set("suspend_updates", 1)
             cmd.set("auto_zoom", 0)
             cmd.delete(tmp)
             cmd.create(tmp, sel, cmd.get_state(), 1, zoom=0, quiet=1)
             cmd.disable("all")
             cmd.enable(tmp)
             cmd.hide("everything", tmp)
-            cmd.set("surface_quality", 1 if fine else 0, tmp)
+            cmd.set("surface_quality", quality, tmp)
             if rep == "cartoon":
-                cmd.set("cartoon_sampling", 14, tmp)
+                cmd.set("cartoon_sampling", 14 if quality else 10, tmp)
             cmd.show(rep, tmp)
             flat = list(view)
             flat[:11] = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0]
             cmd.set_view(flat)
             origin = np.array(cmd.get_view()[12:15])
+            cmd.set("suspend_updates", 0)
             text = cmd.get_mtl_obj()[1]
+            cmd.set("suspend_updates", 1)
         finally:
             cmd.delete(tmp)
             for name in shown:
                 cmd.enable(name)
             cmd.set_view(view)
             cmd.set("auto_zoom", zoom)
+            cmd.set("suspend_updates", still)
         if "\nf " not in text:
             raise ValueError(f"nothing to draw as {rep} in this selection")
-        return rows(text, "v ") + origin, rows(text, "vn ")
+        # each triangle is three "v" lines, three "vn" lines and one "f" line
+        text = re.sub(r"(?m)^(?:f .*|vn|v)", "", text)
+        flat = np.array(text.split(), np.float32).reshape(-1, 6, 3)
+        return flat[:, :3] + origin.astype(np.float32), flat[:, 3:]
 
     def nearest(points, atoms, cell=8.0, reach=6.0):
         """Index of the nearest atom for each point: box by box, then everywhere for the few far away."""
@@ -3552,27 +3558,170 @@ def make_materials():
         return np.concatenate([np.stack(t, 1) for t in ((a[:, 0], m[0], m[2]), (m[0], a[:, 1], m[1]),
                                                         (m[2], m[1], a[:, 2]), (m[0], m[1], m[2]))])
 
+    def join(v, n):
+        """Vertices shared by several triangles: each one once, and the index of each corner."""
+        q = np.round(np.concatenate([v.reshape(-1, 3), n.reshape(-1, 3)], 1) * [2000, 2000, 2000, 500, 500, 500]).astype(np.int64)
+        odd = np.array([73856093, 19349663, 83492791, 49979687, 86028121, 67867967], np.int64) * 1000003
+        with np.errstate(over="ignore"):
+            key = (q * odd).sum(1)
+            key ^= key >> 29
+        _, first, back = np.unique(key, return_index=True, return_inverse=True)
+        return v.reshape(-1, 3)[first], n.reshape(-1, 3)[first], back.ravel()
+
+    def slopes(p, h, back):
+        """Slope of the relief at each vertex, from the triangles around it."""
+        t = back.reshape(-1, 3)
+        a, b, c = p[t[:, 0]], p[t[:, 1]], p[t[:, 2]]
+        up = np.cross(b - a, c - a)
+        size = np.maximum(np.linalg.norm(up, axis=1), 1e-9)
+        g = h[t[:, 0], None] * (c - b) + h[t[:, 1], None] * (a - c) + h[t[:, 2], None] * (b - a)
+        g = np.cross(up / size[:, None], g)
+        area = np.maximum(np.bincount(back, np.repeat(size, 3), len(p)), 1e-9)
+        return np.stack([np.bincount(back, np.repeat(g[:, k], 3), len(p)) / area for k in range(3)], 1)
+
     def sculpt(v, n, kind, size, move):
-        """Points, normals, brightness and second-colour share of each vertex, plus the triangles."""
-        fn = MATERIALS[kind][0]
-        both = np.round(np.concatenate([v.reshape(-1, 3), n.reshape(-1, 3)], 1), 4)
-        both, back = np.unique(both, axis=0, return_inverse=True)
-        p, n = both[:, :3], both[:, 3:]
+        """Points, normals, brightness, second-colour share and own colour of each vertex, plus the triangles."""
+        p, n, back = join(v, n)
         n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
-        h, light, mix = fn(p / size)
-        e = .06
-        slope = np.stack([(fn(p / size + e * np.eye(3)[k])[0] - h) / e for k in range(3)], 1)
+        own, tilt, mix = None, 0, None
+        if kind in MATERIALS:
+            h, light, mix = MATERIALS[kind][0](p.astype(np.float64) / size)
+        else:
+            edge = float(np.median(np.linalg.norm(v[:, 0] - v[:, 1], axis=1)))
+            h, light, own, tilt = picture(p, n, kind, size, edge)
+        slope = slopes(p, h * size, back) - tilt
         slope -= (slope * n).sum(1, keepdims=True) * n
+        slope /= np.maximum(1, np.linalg.norm(slope, axis=1, keepdims=True) / 1.6)
         bent = n - slope
         bent /= np.linalg.norm(bent, axis=1, keepdims=True)
         out = p + n * ((h - h.mean()) * size)[:, None] if move else p  # moving a ribbon would open cracks
-        return p, out, bent, light, mix, back.ravel()
+        return p, out, bent, light, mix, own, back
 
-    def tint(rgb, light, mix, kind):
+    # ---------------------------------------------------------- pictures
+    ROLES = (("normal", r"normal|nrm|_nor?(?![a-z])|nor_"), ("rough", r"rough|gloss|smooth"), ("metal", r"metal(lic|ness|ic)|_met"),
+             ("ao", r"(?<![a-z])ao(?![a-z])|ambient|occlusion|occ(?![a-z])"), ("height", r"height|disp|bump"),
+             ("opacity", r"opacity|alpha|mask"), ("color", r"albedo|base.?colou?r|diff|colou?r|(?<![a-z])col(?![a-z])"))
+
+    def role_of(name, image):
+        """What a picture of a texture set is for: from its name, else from its colours."""
+        stem = os.path.splitext(os.path.basename(name))[0].lower()
+        for role, words in ROLES:
+            if re.search(words, stem):
+                return role
+        a = np.asarray(image.resize((64, 64)), float).reshape(-1, 3)
+        mean = a.mean(0)
+        if mean[2] > 200 and abs(mean[0] - 128) < 25 and abs(mean[1] - 128) < 25:
+            return "normal"
+        return "color" if np.abs(a - a.mean(1, keepdims=True)).mean() > 2 else "grey"
+
+    def add_texture(files, name=""):
+        """Copy the useful pictures of a texture set to the library. Returns its name and what each file was taken for."""
+        from PIL import Image
+        got, found = {}, []
+        for path in files:
+            with Image.open(path) as im:
+                im = im.convert("RGB")
+            role = role_of(path, im)
+            found.append((os.path.basename(path), role))
+            if role in ("color", "normal", "ao", "height"):
+                got.setdefault(role, im)
+        if not got and len(files) == 1:  # one grey photograph is a texture too
+            got["color"], found = im, [(found[0][0], "color")]
+        if not got:
+            raise ValueError("no colour, normal, AO or height picture was recognised")
+        stem = name or os.path.splitext(os.path.basename(
+            next((f for f, (_, role) in zip(files, found) if role == "color"), files[0])))[0]
+        stem = re.sub(r"(?i)[ _-]*(albedo|base[ _-]?colou?r|diffuse|diff|colou?r|normal\w*|ao|height|(1|2|4|8)k|jpg|png)(?![a-z])", "", stem)
+        stem = re.sub(r"[^\w -]+", "", stem).strip(" _-")[:24]
+        stem = stem if re.search(r"[^\W\d_]", stem) else f"Texture {stem}".strip()
+        label, k = stem, 2
+        while label.lower() in MATERIALS or label.lower() == "none" or os.path.exists(os.path.join(TEXTURES, label)):
+            label, k = f"{stem} {k}", k + 1
+        os.makedirs(os.path.join(TEXTURES, label))
+        for role, im in got.items():
+            im.thumbnail((1024, 1024))
+            im.save(os.path.join(TEXTURES, label, role + ".png"))
+        return label, found
+
+    def textures():
+        try:
+            return sorted(d for d in os.listdir(TEXTURES) if os.path.isdir(os.path.join(TEXTURES, d)))
+        except OSError:
+            return []
+
+    def forget_texture(name):
+        """Delete a texture from the library (the pictures it came from are not touched)."""
+        folder = os.path.join(TEXTURES, name)
+        for role in ("color", "normal", "ao", "height"):
+            if os.path.exists(os.path.join(folder, role + ".png")):
+                os.remove(os.path.join(folder, role + ".png"))
+        os.rmdir(folder)
+
+    def picture(p, n, name, size, edge):
+        """Project the pictures of a texture along the three axes and blend: no unwrapping, no seams."""
+        from PIL import Image
+        tile = TILE * size
+        px = int(np.clip(1.3 * tile / max(edge, 1e-3), 32, 1024))
+        weight = np.abs(n) ** 4
+        weight /= weight.sum(1, keepdims=True)
+        maps = {}
+        for role in ("color", "normal", "ao", "height"):
+            path = os.path.join(TEXTURES, name, role + ".png")
+            if os.path.exists(path):
+                with Image.open(path) as im:
+                    im = im.convert("RGB")
+                    if im.width > px:  # finer than the mesh would only give noise
+                        im = im.resize((px, max(1, round(px * im.height / im.width))), Image.BOX)
+                    maps[role] = np.asarray(im, np.float32) / 255
+        if not maps:
+            raise ValueError(f"the pictures of '{name}' are missing")
+
+        def look(a, u, v):
+            hh, ww = a.shape[:2]
+            x, y = (u % 1) * ww, (v % 1) * hh * 1.0
+            i, j = np.floor(x).astype(int), np.floor(y).astype(int)
+            fx, fy = (x - i)[:, None], (y - j)[:, None]
+            i, j, i1, j1 = i % ww, j % hh, (i + 1) % ww, (j + 1) % hh
+            return (a[j, i] * (1 - fx) + a[j, i1] * fx) * (1 - fy) + (a[j1, i] * (1 - fx) + a[j1, i1] * fx) * fy
+
+        axes = ((0, 2, 1), (1, 0, 2), (2, 0, 1))  # projection axis, picture x, picture y (up)
+        spot = [(p[:, a] / tile + .37 * k, -p[:, b] / tile + .61 * k) for k, a, b in axes]
+
+        def blend(a):
+            return sum(look(a, *spot[k]) * weight[:, k:k + 1] for k in range(3))
+
+        own = blend(maps["color"]) if "color" in maps else np.full((len(p), 3), .8, np.float32)
+        shade_ = blend(maps["ao"])[:, 0] if "ao" in maps else np.ones(len(p), np.float32)
+        own = own * shade_[:, None]
+        grey = own @ np.array([.30, .59, .11], np.float32)
+        mean, spread = float(grey.mean()), max(float(grey.std()), 1e-3)
+        light = np.clip(.88 + (grey - mean) * min(.17 / spread, 14), .35, 1.25)
+        flat_ = own.mean(0)  # pictures meant for a renderer are often dark and dull on a protein
+        own = np.clip((flat_ + (own - flat_) * np.clip(.10 / spread, 1, 2.2)) * np.clip(.42 / max(mean, 1e-3), .8, 1.7), 0, 1)
+        tilt, h = 0, np.zeros(len(p))
+        if "height" in maps:
+            h = blend(maps["height"])[:, 0].astype(float)
+            h = .22 * (h - h.mean()) / max(h.std(), .02)
+        else:  # the colours tell where the relief is
+            h = .11 * np.clip((grey - mean) / max(spread, .012), -2.5, 2.5)
+        if "normal" in maps:
+            nm = maps["normal"][:, :, :2] * 2 - 1
+            nm = nm - nm.mean((0, 1))
+            nm = nm * min(.34 / max(float(nm.std()), 1e-4), 14)  # small on a protein, so it needs a push
+            tilt = np.zeros((len(p), 3))
+            for k, a, b in axes:
+                t = look(nm, *spot[k]) * weight[:, k:k + 1]
+                tilt[:, a] += t[:, 0]
+                tilt[:, b] += t[:, 1]
+        return h, light, own, tilt
+
+    def tint(rgb, light, mix, kind, own=None):
+        if own is not None:
+            return np.clip(own, 0, 1)
         c = rgb * light[:, None]
         if mix is not None:
             c = c * (1 - mix[:, None]) + np.asarray(MATERIALS[kind][1]) * mix[:, None]
-        return np.clip(c, 0, 1)
+        return np.clip(c / np.maximum(c.max(1, keepdims=True), 1), 0, 1)  # too bright: keep the hue
 
     def draw(name):
         """(Re)load a material object with the present colours of its atoms."""
@@ -3580,14 +3729,14 @@ def make_materials():
         rgb = atom_colours(m["pick"], m["state"])
         if len(rgb) != m["atoms"]:
             raise ValueError("the structure has changed: apply the material again")
-        c = tint(rgb[m["near"]], m["light"], m["mix"], m["kind"])[m["back"]]
-        flat = np.empty((len(c), 12))
+        c = tint(rgb[m["near"]], m["light"], m["mix"], m["kind"], m["own"])[m["back"]]
+        flat = np.empty((len(c), 12), np.float32)
         flat[:, 0], flat[:, 4], flat[:, 8] = COLOR, NORMAL, VERTEX
         flat[:, 1:4], flat[:, 5:8], flat[:, 9:12] = c, m["n"][m["back"]], m["p"][m["back"]]
         zoom, on = cmd.get("auto_zoom"), name not in cmd.get_names("all") or name in cmd.get_names("all", enabled_only=1)
         cmd.set("auto_zoom", 0)
         try:
-            cmd.delete(name)
+            cmd.delete(name)  # deleting it leaves its hidden selections in place
             cmd.load_cgo([BEGIN, TRIANGLES] + flat.ravel().tolist() + [END], name)
         finally:
             cmd.set("auto_zoom", zoom)
@@ -3605,73 +3754,124 @@ def make_materials():
     # ----------------------------------------------------------- objects
     made = {}  # object name -> its data. Hidden selections: _mn_NAME, and _mn_NAME_shown for what was drawn before
 
-    def remove(name):
-        atoms, rep = "_mn_" + name, made.pop(name)["rep"]
-        cmd.delete(name)
-        if atoms + "_shown" in cmd.get_names("all"):
-            cmd.show(rep, atoms + "_shown")
-        cmd.delete(atoms)
-        cmd.delete(atoms + "_shown")
+    def left_over():
+        """Materials of an earlier run of this script, or of a loaded session: name -> representation."""
+        out = {}
+        for n in cmd.get_names("all"):
+            m = re.fullmatch(r"_mn_(mat_\w+)_shown(?:_(surface|cartoon))?", n)
+            if m and m.group(1) not in made:
+                out[m.group(1)] = m.group(2) or "surface"
+        return out
+
+    def remove(name, rep=None):
+        m = made.pop(name, None)
+        rep, atoms = m["rep"] if m else rep, "_mn_" + name
+        names = cmd.get_names("all")
+        for twin in (f"{atoms}_shown_{rep}", atoms + "_shown"):
+            if twin in names:
+                cmd.show(rep, twin)
+                cmd.delete(twin)
+        for n in (name, atoms):
+            if n in names:
+                cmd.delete(n)
 
     def clean():
-        """Forget materials the user deleted by hand."""
-        for name in [k for k in made if k not in cmd.get_names("all")]:
-            remove(name)
+        """Drop materials whose object or structure is gone, and those left by an earlier run."""
+        for name, rep in left_over().items():
+            remove(name, rep)
+        names = cmd.get_names("all")
+        for name in list(made):
+            if name not in names or "_mn_" + name not in names or not cmd.count_atoms("_mn_" + name):
+                remove(name)
 
-    def material(name="", selection="all", representation="surface", size=0, quality="fine", quiet=1):
+    def atom_ids(sel):
+        ids = []
+        cmd.iterate(sel, "ids.append((model, index))", space={"ids": ids})
+        return ids
+
+    def free(sel):
+        """Take these atoms out of the materials that cover them; the rest of each material stays."""
+        for name in [k for k in made if cmd.count_atoms(f"({sel}) and _mn_{k}")]:
+            m, atoms = made[name], "_mn_" + name
+            if not cmd.count_atoms(f"{atoms} and not ({sel})"):
+                remove(name)
+                continue
+            old = atom_ids(m["pick"])
+            cmd.show(m["rep"], f"({sel}) and {atoms}_shown_{m['rep']}")
+            for twin in (atoms, f"{atoms}_shown_{m['rep']}"):
+                cmd.select(twin, f"{twin} and not ({sel})", enable=0)
+            new = {a: i for i, a in enumerate(atom_ids(m["pick"]))}
+            index = np.array([new.get(a, -1) for a in old])[m["near"]] if len(old) == m["atoms"] else np.array([])
+            tri = index[m["back"]].reshape(-1, 3) if len(index) else np.zeros((0, 3))
+            keep = (tri >= 0).all(1)
+            if not keep.any():
+                remove(name)
+                continue
+            m.update(near=np.maximum(index, 0), back=m["back"].reshape(-1, 3)[keep].ravel(), atoms=len(new))
+            draw(name)
+
+    def material(name="", selection="all", representation="surface", size=0, quality="normal", colour="auto", quiet=1):
         """
 DESCRIPTION
-    MolNympheas materials (beta): clay, leather, brick, wood, marble, none.
+    MolNympheas materials (beta): clay, leather, brick, wood, marble, none, or a texture you added.
 USAGE
-    material name [, selection [, surface|cartoon [, size [, draft|fine ]]]]
+    material name [, selection [, surface|cartoon [, size [, fast|normal|fine [, own|palette ]]]]]
         """
-        name, rep, clock = name.strip().lower(), representation.strip().lower(), time.time()
+        name, rep, clock = name.strip(), representation.strip().lower(), time.time()
+        name = {k.lower(): k for k in list(MATERIALS) + textures() + ["none"]}.get(name.lower())
         clean()
         if name == "none":
-            hit = [k for k in made if cmd.count_atoms(f"({selection}) and _mn_{k}")]
-            for k in hit:
-                remove(k)
-            print(f" Materials: {len(hit)} removed.")
+            free(selection)
+            print(f" Materials: removed from {selection}.")
             return
-        if name not in MATERIALS or rep not in ("surface", "cartoon"):
-            raise pymol.CmdException(f"use one of {', '.join(MATERIALS)} or none, on surface or cartoon")
+        if name is None or rep not in ("surface", "cartoon"):
+            raise pymol.CmdException(f"use one of {', '.join(list(MATERIALS) + textures())} or none, on surface or cartoon")
         sel = f"(({selection}) and polymer)"
         if not cmd.count_atoms(sel):
             raise pymol.CmdException(f"no protein or nucleic acid in '{selection}'")
-        size, fine = float(size) or (.6 if rep == "cartoon" else 1.0), quality.strip().lower() != "draft"
+        size = float(size) or (.6 if rep == "cartoon" else 1.0)
         if not .2 <= size <= 5:
             raise pymol.CmdException("the size goes from 0.2 to 5")
-        if fine and rep == "surface" and cmd.count_atoms(sel) * 80 > MAX_TRIANGLES:
-            fine = False  # about 80 triangles per atom
+        quality = str(quality).strip().lower()
+        if quality not in DETAIL:
+            raise pymol.CmdException(f"the detail is one of {', '.join(DETAIL)}")
+        level, times = DETAIL[quality]
+        if level and rep == "surface" and cmd.count_atoms(sel) * 80 > MAX_TRIANGLES:
+            level = 0  # about 80 triangles per atom
             print(" Materials: large structure, a coarser mesh is used.")
         try:
-            v, n = export_mesh(sel, rep, fine)
-            if fine and rep == "surface" and len(v) > MAX_TRIANGLES:
-                v, n = export_mesh(sel, rep, False)
-                print(" Materials: large structure, a coarser mesh is used.")
+            v, n = export_mesh(sel, rep, level)
         except ValueError as e:
             raise pymol.CmdException(str(e))
         if len(v) > 2 * MAX_TRIANGLES:
             raise pymol.CmdException("this structure is too large for the beta: try one chain at a time")
-        if len(v) * 4 <= MAX_TRIANGLES:
+        if times and len(v) * 4 <= MAX_TRIANGLES:
             v, n = split(v), split(n)
-        p0, p, n, light, mix, back = sculpt(v, n, name, size, rep == "surface")
-        for k in [k for k in made if cmd.count_atoms(f"{sel} and _mn_{k}")]:
-            remove(k)
-        obj = cmd.get_unused_name("mat_" + (re.sub(r"\W+", "_", selection).strip("_") or "all")[:24], 0)
-        atoms = "_mn_" + obj
-        cmd.select(atoms, sel, enable=0)
-        cmd.select(atoms + "_shown", f"{sel} and rep {rep}", enable=0)
-        state, pick, xyz = cmd.get_state(), atom_pick(atoms, rep), []
-        cmd.iterate_state(state, pick, "xyz.append((x, y, z))", space={"xyz": xyz})
-        made[obj] = {"rep": rep, "kind": name, "pick": pick, "state": state, "atoms": len(xyz), "back": back,
-                     "near": nearest(p0, np.array(xyz)), "p": p, "n": n, "light": light, "mix": mix}
+        p0, p, n, light, mix, own, back = sculpt(v, n, name, size, rep == "surface")
+        if str(colour).strip().lower() == "palette":
+            own = None
+        still = cmd.get("suspend_updates")
+        cmd.set("suspend_updates", 1)
         try:
-            draw(obj)
-        except Exception:
-            remove(obj)
-            raise
-        cmd.hide(rep, atoms)
+            free(sel)
+            obj = "mat_" + (re.sub(r"\W+", "_", selection).strip("_") or "all")[:24]
+            if obj in cmd.get_names("all"):
+                obj = cmd.get_unused_name(obj)
+            atoms = "_mn_" + obj
+            cmd.select(atoms, sel, enable=0)
+            cmd.select(f"{atoms}_shown_{rep}", f"{sel} and rep {rep}", enable=0)
+            state, pick, xyz = cmd.get_state(), atom_pick(atoms, rep), []
+            cmd.iterate_state(state, pick, "xyz.append((x, y, z))", space={"xyz": xyz})
+            made[obj] = {"rep": rep, "kind": name, "pick": pick, "state": state, "atoms": len(xyz), "back": back,
+                         "near": nearest(p0, np.array(xyz)), "p": p, "n": n, "light": light, "mix": mix, "own": own}
+            try:
+                draw(obj)
+            except Exception:
+                remove(obj)
+                raise
+            cmd.hide(rep, atoms)
+        finally:
+            cmd.set("suspend_updates", still)
         print(f" Materials: {name} on {selection}, {len(back) // 3} triangles, {time.time() - clock:.1f} s. Object: {obj}")
         return obj
 
@@ -3682,19 +3882,25 @@ USAGE
         z_ = np.sqrt(np.clip(1.25 - .5 * (x_ ** 2 + y_ ** 2), 0, None))
         n = np.stack([x_ * .5, y_ * .5, z_], -1).reshape(-1, 3)
         n /= np.linalg.norm(n, axis=1, keepdims=True)
-        p = np.stack([x_ * 6.5, y_ * 6.5, z_ * .4], -1).reshape(-1, 3) + np.array([31.7, 31.7, 32.2])
-        _, _, bent, light, mix, back = sculpt(p, n, kind, 1.0, False)
+        wide = 6.5 if kind in MATERIALS else 13
+        p = np.stack([x_ * wide, y_ * wide, z_ * .4], -1).reshape(-1, 3) + np.array([31.7, 31.7, 32.2])
+        i = np.arange(px * px).reshape(px, px)
+        t = np.concatenate([np.stack([i[:-1, :-1], i[1:, :-1], i[:-1, 1:]], -1).reshape(-1, 3),
+                            np.stack([i[1:, 1:], i[:-1, 1:], i[1:, :-1]], -1).reshape(-1, 3)])
+        _, _, bent, light, mix, own, back = sculpt(p[t], n[t], kind, 1.0, False)
+        where = np.empty(px * px, int)
+        where[t.ravel()] = back
         lit = np.clip(bent @ np.array([-.45, .55, .70]), 0, 1)
-        shine = MATERIALS[kind][2] * np.clip(bent @ np.array([-.25, .32, .91]), 0, 1) ** 40
+        shine = (MATERIALS[kind][2] if kind in MATERIALS else .15) * np.clip(bent @ np.array([-.25, .32, .91]), 0, 1) ** 40
 
-        def paint(rgb):
-            c = tint(np.repeat(np.asarray(rgb, float)[None], len(light), 0), light, mix, kind)
+        def paint(rgb, palette=False):
+            c = tint(np.repeat(np.asarray(rgb, float)[None], len(light), 0), light, mix, kind, None if palette else own)
             c = c * (.40 + .75 * lit)[:, None] + shine[:, None]
-            return (np.clip(c, 0, 1)[back].reshape(px, px, 3) * 255).astype(np.uint8)
+            return (np.clip(c, 0, 1)[where].reshape(px, px, 3) * 255).astype(np.uint8)
         return paint
 
     LIGHT = {"light_count": 4, "spec_count": 1, "ambient": .34, "specular": .2, "depth_cue": 0, "ray_opaque_background": 1}
-    before = {}
+    before = pymol.__dict__.setdefault("_mn_studio_before", {})  # survives a new run of this script
 
     def studio(on):
         if on and not before:
@@ -3711,7 +3917,9 @@ USAGE
     material_command.__doc__ = material.__doc__
     cmd.extend("material", material_command)
     api = {"material": material, "studio": studio, "made": made, "materials": MATERIALS, "recolour": recolour,
-           "swatch": swatch, "nearest": nearest}
+           "swatch": swatch, "nearest": nearest, "textures": textures, "add_texture": add_texture,
+           "forget_texture": forget_texture, "lit": before, "clean": clean}
+    clean()
     return api
 
 
@@ -4021,7 +4229,9 @@ HELP = {
            "<li><b>Click a material</b> to put it on the target. It takes the colours the structure already has.</li>"
            "<li>Click another colour, here or in any tab: the material follows.</li>"
            "<li><b>Surface</b> suits every material. On a <b>cartoon</b>, prefer clay, leather, wood or marble.</li>"
-           "<li><b>Pattern size</b>: 1.0 is the normal size. <b>Draft</b> is faster, with less detail.</li>"
+           "<li><b>Pattern size</b>: 1.0 is the normal size. <b>Detail</b>: Fast to try things, Fine for the final picture.</li>"
+           "<li><b>Add yours</b>: select together the pictures of one texture (colour, normal, AO, height). Roughness and "
+           "metallic pictures are not used: PyMOL has one shine for the whole object.</li>"
            "<li><b>Studio light</b> sets soft lights; untick it to get your own back.</li>"
            "<li>The structure is never changed: each material is an extra object called mat_…</li></ul>",
     "render": "<b>Render</b><p>Rendering presets for the whole PyMOL session, inspired by ChimeraX's look. They change "
@@ -4444,20 +4654,9 @@ class MolNympheasUI(QtWidgets.QMainWindow):
     def _panel_mat(self):
         w, lay = self._panel()
         self.mat_btns = {}
-        row = hbox(spacing=8)
-        for kind in MAT["materials"] if MAT else ():
-            b = QtWidgets.QToolButton()
-            b.setProperty("cls", "ib")
-            b.setToolButtonStyle(_e(Qt, "ToolButtonStyle", "ToolButtonTextUnderIcon"))
-            b.setText(kind.capitalize())
-            b.setIconSize(QSize(92, 92))
-            b.setCursor(PointingHand)
-            b.setToolTip(f"Put {kind} on the target")
-            b.clicked.connect(lambda _=False, k=kind: self.put_material(k))
-            row.addWidget(b)
-            self.mat_btns[kind] = b
-        row.addStretch(1)
-        lay.addLayout(row)
+        host = QtWidgets.QWidget()
+        self.mat_cards = FlowLayout(host, 6, 6)
+        lay.addWidget(host)
         self.mat_cols = QtWidgets.QWidget()
         self.mat_flow = FlowLayout(self.mat_cols, 6, 6)
         r = hbox(mk_label("Colour", "lbl"), self.mat_cols, spacing=10)
@@ -4480,19 +4679,28 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.mat_size_lbl = mk_label("1.0", "val")
         self.mat_size_lbl.setMinimumWidth(26)
         self.mat_size.valueChanged.connect(lambda v: self.mat_size_lbl.setText(f"{v / 10:.1f}"))
-        self.mat_draft = QtWidgets.QCheckBox("Draft")
-        self.mat_draft.setToolTip("Faster, with less detail")
+        self.mat_detail = QtWidgets.QComboBox()
+        self.mat_detail.setProperty("cls", "fld")
+        for key, name in (("fast", "Fast"), ("normal", "Normal"), ("fine", "Fine")):
+            self.mat_detail.addItem(name, key)
+        self.mat_detail.setCurrentIndex(1)
+        self.mat_detail.setToolTip("Fast to try things, Fine for the final picture")
         self.mat_light = QtWidgets.QCheckBox("Studio light")
         self.mat_light.setToolTip("Soft lights for the whole session. Untick to get your own settings back.")
+        self.mat_light.setChecked(bool(MAT and MAT["lit"]))
         self.mat_light.toggled.connect(lambda on: MAT["studio"](on))
         r = hbox(mk_label("On", "lbl"), seg, mk_label("Pattern size", "lbl"), self.mat_size, self.mat_size_lbl,
-                 self.mat_draft, self.mat_light, spacing=10)
+                 mk_label("Detail", "lbl"), self.mat_detail, spacing=10)
         r.setStretch(3, 1)
         lay.addLayout(r)
         off, wipe, ray = mk_btn("Remove from target"), mk_btn("Remove all"), mk_btn("Ray-trace")
         off.clicked.connect(lambda: self.put_material("none"))
         wipe.clicked.connect(lambda: self.put_material("none", "all"))
         ray.clicked.connect(self.ray_view)
+        self.mat_tint = QtWidgets.QCheckBox("Tint textures with my colours")
+        self.mat_tint.setToolTip("Off: a texture you added keeps the colours of its picture")
+        self.mat_tint.toggled.connect(lambda _: self.sync_mat_ui())
+        lay.addLayout(hbox(self.mat_tint, None, self.mat_light, spacing=10))
         lay.addLayout(hbox(off, wipe, None, ray))
         return w
 
@@ -4503,20 +4711,30 @@ class MolNympheasUI(QtWidgets.QMainWindow):
     def sync_mat_ui(self):
         """Samples in the first colour of the palette in use, and the palette itself."""
         pal = self.cur_pal() or ["#D63F79"]
-        for kind, b in self.mat_btns.items():
+        kinds = list(MAT["materials"]) + MAT["textures"]()
+        if list(self.mat_btns) != kinds + ["+"]:
+            self.mat_cards.clear()
+            self.mat_btns = {k: self.mat_card(k) for k in kinds + ["+"]}
+            for b in self.mat_btns.values():
+                self.mat_cards.addWidget(b)
+        for kind in kinds:
             if kind not in self.mat_paint:
-                self.mat_paint[kind] = MAT["swatch"](kind, 128)
-            a = self.mat_paint[kind](hex_to_rgb(pal[0]))
+                try:
+                    self.mat_paint[kind] = MAT["swatch"](kind, 128)
+                except Exception as e:
+                    self.mat_btns[kind].setToolTip(f"This texture cannot be read: {e}")
+                    continue
+            a = self.mat_paint[kind](hex_to_rgb(pal[0]), self.mat_tint.isChecked())
             img = QtGui.QImage(a.tobytes(), 128, 128, 384, _e(QtGui.QImage, "Format", "Format_RGB888")).copy()
-            pm = _new_pixmap(92, 92)
+            pm = _new_pixmap(84, 84)
             p = QtGui.QPainter(pm)
             p.setRenderHint(Antialias)
             path = QtGui.QPainterPath()
-            path.addRoundedRect(QRectF(0, 0, 92, 92), 10, 10)
+            path.addRoundedRect(QRectF(0, 0, 84, 84), 10, 10)
             p.setClipPath(path)
-            p.drawImage(QRectF(0, 0, 92, 92), img)
+            p.drawImage(QRectF(0, 0, 84, 84), img)
             p.end()
-            b.setIcon(QtGui.QIcon(pm))
+            self.mat_btns[kind].setIcon(QtGui.QIcon(pm))
         self.mat_flow.clear()
         for hx in pal:
             b = QtWidgets.QPushButton()
@@ -4528,6 +4746,60 @@ class MolNympheasUI(QtWidgets.QMainWindow):
             b.clicked.connect(lambda _=False, h=hx: self.busy(lambda: self.apply_color(h)))
             self.mat_flow.addWidget(b)
         self.refit()
+
+    def mat_card(self, kind):
+        b = QtWidgets.QToolButton()
+        b.setProperty("cls", "ib")
+        b.setToolButtonStyle(_e(Qt, "ToolButtonStyle", "ToolButtonTextUnderIcon"))
+        b.setIconSize(QSize(84, 84))
+        b.setFixedWidth(100)
+        b.setCursor(PointingHand)
+        if kind == "+":
+            b.setText("Add yours")
+            b.setToolTip("Choose the pictures of one texture: colour, and normal, AO or height if you have them")
+            b.setIcon(QtGui.QIcon(icon_pixmap("plus", MUTED, 84)))
+            b.clicked.connect(self.add_texture)
+            return b
+        b.setText(b.fontMetrics().elidedText(kind[:1].upper() + kind[1:], _e(Qt, "TextElideMode", "ElideRight"), 92))
+        b.setToolTip(f"Put {kind} on the target")
+        b.clicked.connect(lambda _=False, k=kind: self.put_material(k))
+        if kind not in MAT["materials"]:
+            b.setToolTip(f"Put {kind} on the target · right-click to remove it from the list")
+            b.setContextMenuPolicy(_e(Qt, "ContextMenuPolicy", "CustomContextMenu"))
+            b.customContextMenuRequested.connect(lambda pos, k=kind, w=b: self.texture_menu(k, w.mapToGlobal(pos)))
+        return b
+
+    def texture_menu(self, kind, gpos):
+        m = QtWidgets.QMenu(self)
+        m.addAction("Remove from the list").triggered.connect(lambda: self.drop_texture(kind))
+        _exec(m, gpos)
+
+    def drop_texture(self, kind):
+        MAT["forget_texture"](kind)
+        self.mat_paint.pop(kind, None)
+        self.sync_mat_ui()
+        self.say(f"<b>{esc(kind)}</b> removed from the list. Your own pictures were not touched.")
+
+    def add_texture(self):
+        files, _ = QtWidgets.QFileDialog.getOpenFileNames(
+            self, "Pictures of one texture (select them all together)", "", "Pictures (*.png *.jpg *.jpeg *.webp *.tif *.tiff *.bmp)")
+        if files:
+            name, ok = QtWidgets.QInputDialog.getText(self, "Add texture", "Name of the texture (leave empty to use the file name):")
+            if ok:
+                self.take_texture(files, re.sub(r"[^\w -]+", "", name).strip())
+
+    def take_texture(self, files, name=""):
+        try:
+            name, found = MAT["add_texture"](files, name)
+        except Exception as e:
+            self.say(f"<span style='color:{BAD}'>This texture could not be added: {esc(e)}</span>")
+            return
+        self.sync_mat_ui()
+        words = {"color": "colour", "normal": "relief (normal)", "ao": "shadows (AO)", "height": "relief (height)"}
+        used = [words[role] for _, role in found if role in words]
+        skip = [f for f, role in found if role not in words]
+        self.say(f"<b>{esc(name)}</b> added: {', '.join(dict.fromkeys(used))}."
+                 + (f" Not used: {esc(', '.join(skip))}." if skip else ""))
 
     def busy(self, action):
         QtWidgets.QApplication.setOverrideCursor(_e(Qt, "CursorShape", "WaitCursor"))
@@ -4544,7 +4816,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
 
         def work():
             MAT["material"](kind, target, self.mat_rep, self.mat_size.value() / 10,
-                            "draft" if self.mat_draft.isChecked() else "fine")
+                            self.mat_detail.currentData(), "palette" if self.mat_tint.isChecked() else "own")
         try:
             self.busy(work)
         except Exception as e:
@@ -4554,7 +4826,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         if kind == "none":
             self.say(f"Materials removed from <b>{esc(target)}</b>.")
         else:
-            self.say(f"{kind.capitalize()} on <b>{esc(target)}</b> in {time.time() - clock:.1f} s. "
+            self.say(f"{esc(kind[:1].upper() + kind[1:])} on <b>{esc(target)}</b> in {time.time() - clock:.1f} s. "
                      f"Ray-trace to see it at its best.")
 
     def ray_view(self):
