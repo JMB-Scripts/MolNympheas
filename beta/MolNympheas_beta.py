@@ -1,4 +1,4 @@
-# Version: 6.3.0-beta2 (test version, kept apart from the official MolNympheas)
+# Version: 6.3.0-beta3 (test version, kept apart from the official MolNympheas)
 # Author: JMB-Scripts
 # License: MIT
 # URL: https://github.com/JMB-Scripts/MolNympheas
@@ -114,7 +114,7 @@ import urllib.error
 import urllib.request
 
 # Not __version__: PyMOL's `run` executes this file inside the pymol module.
-APP_VERSION = "6.3.0-beta2"  # not a plain number, so no updater ever replaces this file
+APP_VERSION = "6.3.0-beta3"  # not a plain number, so no updater ever replaces this file
 REPO = "JMB-Scripts/MolNympheas"
 RENDER_TAB = False  # PyMeraX is still in development: set to True to show the Render tab in PyMOL
 
@@ -3579,16 +3579,53 @@ def make_materials():
         area = np.maximum(np.bincount(back, np.repeat(size, 3), len(p)), 1e-9)
         return np.stack([np.bincount(back, np.repeat(g[:, k], 3), len(p)) / area for k in range(3)], 1)
 
-    def sculpt(v, n, kind, size, move):
+    PROJECTIONS = ("box", "spherical", "cylindrical", "planar")
+
+    def frame_of(v, projection):
+        """Centre, axes (right, up, towards the viewer) and half sizes of the target, seen from the camera."""
+        view = cmd.get_view()
+        axes = np.array([[view[k], view[k + 3], view[k + 6]] for k in range(3)])
+        q = v.reshape(-1, 3) @ axes.T
+        low, high = q.min(0), q.max(0)
+        return {"kind": projection, "axes": axes, "middle": (low + high) / 2, "half": np.maximum((high - low) / 2, 1)}
+
+    def unroll(p, n, frame):
+        """Position on the sphere, cylinder or plane in angstrom, its full width and height, and its two directions."""
+        q = p @ frame["axes"].T - frame["middle"]
+        half = frame["half"]
+        if frame["kind"] == "planar":
+            right, up = np.array([1., 0, 0]), np.array([0, 1., 0])
+            a, b, wide, high = q[:, 0], q[:, 1], 2 * half[0], 2 * half[1]
+            eu, ev = np.repeat(right[None], len(p), 0), np.repeat(up[None], len(p), 0)
+        else:
+            turn = np.arctan2(q[:, 0], q[:, 2])  # 0 faces the viewer, the seam is at the back
+            zero = np.zeros(len(p))
+            eu = np.stack([np.cos(turn), zero, -np.sin(turn)], 1)
+            if frame["kind"] == "cylindrical":
+                radius = float(half[[0, 2]].mean())
+                b, high, ev = q[:, 1], 2 * half[1], np.repeat(np.array([[0, 1., 0]]), len(p), 0)
+            else:
+                radius = float(half.mean())
+                lift = np.arctan2(q[:, 1], np.hypot(q[:, 0], q[:, 2]))
+                b, high = lift * radius, np.pi * radius
+                ev = np.stack([-np.sin(lift) * np.sin(turn), np.cos(lift), -np.sin(lift) * np.cos(turn)], 1)
+            a, wide = turn * radius, 2 * np.pi * radius
+        return a, b, wide, high, eu @ frame["axes"], ev @ frame["axes"]
+
+    def sculpt(v, n, kind, size, move, frame=None):
         """Points, normals, brightness, second-colour share and own colour of each vertex, plus the triangles."""
         p, n, back = join(v, n)
         n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
         own, tilt, mix = None, 0, None
         if kind in MATERIALS:
-            h, light, mix = MATERIALS[kind][0](p.astype(np.float64) / size)
+            where = p.astype(np.float64)
+            if frame:  # a flat sheet of the material, wrapped around the target
+                a, b = unroll(where, n, frame)[:2]
+                where = np.stack([a, b, np.full(len(p), 1.55 * size)], 1)
+            h, light, mix = MATERIALS[kind][0](where / size)
         else:
             edge = float(np.median(np.linalg.norm(v[:, 0] - v[:, 1], axis=1)))
-            h, light, own, tilt = picture(p, n, kind, size, edge)
+            h, light, own, tilt = picture(p, n, kind, size, edge, frame)
         slope = slopes(p, h * size, back) - tilt
         slope -= (slope * n).sum(1, keepdims=True) * n
         slope /= np.maximum(1, np.linalg.norm(slope, axis=1, keepdims=True) / 1.6)
@@ -3657,10 +3694,15 @@ def make_materials():
                 os.remove(os.path.join(folder, role + ".png"))
         os.rmdir(folder)
 
-    def picture(p, n, name, size, edge):
+    def picture(p, n, name, size, edge, frame=None):
         """Project the pictures of a texture along the three axes and blend: no unwrapping, no seams."""
         from PIL import Image
         tile = TILE * size
+        if frame:
+            a_, b_, wide, high, eu, ev = unroll(p, n, frame)
+            if frame["kind"] != "planar":
+                size = 1 / max(1, round(1 / size))  # whole turns only, so that both ends meet
+            tile = wide * size
         px = int(np.clip(1.3 * tile / max(edge, 1e-3), 32, 1024))
         weight = np.abs(n) ** 4
         weight /= weight.sum(1, keepdims=True)
@@ -3687,7 +3729,18 @@ def make_materials():
         axes = ((0, 2, 1), (1, 0, 2), (2, 0, 1))  # projection axis, picture x, picture y (up)
         spot = [(p[:, a] / tile + .37 * k, -p[:, b] / tile + .61 * k) for k, a, b in axes]
 
+        if frame:  # at size 1 the target wears the whole picture once
+            shape = next(iter(maps.values())).shape
+            tall = high * size
+            if frame["kind"] == "planar":  # keep the proportions and cover everything
+                tall = tile * shape[0] / shape[1]
+                if tall < high * size:
+                    tile, tall = tile * high * size / tall, high * size
+            flat_uv = (a_ / tile + .5, .5 - b_ / tall)
+
         def blend(a):
+            if frame:
+                return look(a, *flat_uv)
             return sum(look(a, *spot[k]) * weight[:, k:k + 1] for k in range(3))
 
         own = blend(maps["color"]) if "color" in maps else np.full((len(p), 3), .8, np.float32)
@@ -3709,7 +3762,10 @@ def make_materials():
             nm = nm - nm.mean((0, 1))
             nm = nm * min(.34 / max(float(nm.std()), 1e-4), 14)  # small on a protein, so it needs a push
             tilt = np.zeros((len(p), 3))
-            for k, a, b in axes:
+            if frame:
+                t = look(nm, *flat_uv)
+                tilt = t[:, :1] * eu + t[:, 1:] * ev
+            for k, a, b in axes if not frame else ():
                 t = look(nm, *spot[k]) * weight[:, k:k + 1]
                 tilt[:, a] += t[:, 0]
                 tilt[:, b] += t[:, 1]
@@ -3810,12 +3866,15 @@ def make_materials():
             m.update(near=np.maximum(index, 0), back=m["back"].reshape(-1, 3)[keep].ravel(), atoms=len(new))
             draw(name)
 
-    def material(name="", selection="all", representation="surface", size=0, quality="normal", colour="auto", quiet=1):
+    def material(name="", selection="all", representation="surface", size=0, quality="normal", colour="auto", projection="box",
+                 quiet=1):
         """
 DESCRIPTION
     MolNympheas materials (beta): clay, leather, brick, wood, marble, none, or a texture you added.
 USAGE
-    material name [, selection [, surface|cartoon [, size [, fast|normal|fine [, own|palette ]]]]]
+    material name [, selection [, surface|cartoon [, size [, fast|normal|fine
+             [, own|palette [, box|spherical|cylindrical|planar ]]]]]]
+    Spherical, cylindrical and planar follow the present view: turn the molecule first.
         """
         name, rep, clock = name.strip(), representation.strip().lower(), time.time()
         name = {k.lower(): k for k in list(MATERIALS) + textures() + ["none"]}.get(name.lower())
@@ -3835,6 +3894,9 @@ USAGE
         quality = str(quality).strip().lower()
         if quality not in DETAIL:
             raise pymol.CmdException(f"the detail is one of {', '.join(DETAIL)}")
+        projection = str(projection).strip().lower()
+        if projection not in PROJECTIONS:
+            raise pymol.CmdException(f"the projection is one of {', '.join(PROJECTIONS)}")
         level, times = DETAIL[quality]
         if level and rep == "surface" and cmd.count_atoms(sel) * 80 > MAX_TRIANGLES:
             level = 0  # about 80 triangles per atom
@@ -3847,7 +3909,8 @@ USAGE
             raise pymol.CmdException("this structure is too large for the beta: try one chain at a time")
         if times and len(v) * 4 <= MAX_TRIANGLES:
             v, n = split(v), split(n)
-        p0, p, n, light, mix, own, back = sculpt(v, n, name, size, rep == "surface")
+        p0, p, n, light, mix, own, back = sculpt(v, n, name, size, rep == "surface",
+                                                    None if projection == "box" else frame_of(v, projection))
         if str(colour).strip().lower() == "palette":
             own = None
         still = cmd.get("suspend_updates")
@@ -4229,7 +4292,10 @@ HELP = {
            "<li><b>Click a material</b> to put it on the target. It takes the colours the structure already has.</li>"
            "<li>Click another colour, here or in any tab: the material follows.</li>"
            "<li><b>Surface</b> suits every material. On a <b>cartoon</b>, prefer clay, leather, wood or marble.</li>"
-           "<li><b>Pattern size</b>: 1.0 is the normal size. <b>Detail</b>: Fast to try things, Fine for the final picture.</li>"
+           "<li><b>Projection</b>: <b>Box</b> has no seam and suits most materials. <b>Planar</b> projects from where you look, "
+           "<b>Spherical</b> and <b>Cylindrical</b> wrap around, with the seam at the back. Turn the molecule first, then click "
+           "the material. With these three, size 1.0 shows your picture once over the whole target.</li>"
+           "<li><b>Size</b>: 1.0 is the normal size. <b>Detail</b>: Fast to try things, Fine for the final picture.</li>"
            "<li><b>Add yours</b>: select together the pictures of one texture (colour, normal, AO, height). Roughness and "
            "metallic pictures are not used: PyMOL has one shine for the whole object.</li>"
            "<li><b>Studio light</b> sets soft lights; untick it to get your own back.</li>"
@@ -4264,6 +4330,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         # --- state
         self.tab = self.last_tab = "cmap"
         self.mat_rep, self.mat_paint = "surface", {}
+        self._names_seen = None
         self.pal = {"cmap": [], "harm": [], "trend": [], "custom": OKABE_ITO[:6]}
         self.hist = {k: {"u": [], "r": []} for k in ("cmap", "harm", "trend", "custom")}
         self.n = {"cmap": 7, "harm": 6, "trend": 5}
@@ -4673,6 +4740,11 @@ class MolNympheasUI(QtWidgets.QMainWindow):
             b.clicked.connect(lambda _=False, k=key: self.set_mat_rep(k))
             self.mat_group.addButton(b)
             sl.addWidget(b)
+        self.mat_proj = QtWidgets.QComboBox()
+        self.mat_proj.setProperty("cls", "fld")
+        for key, name in (("box", "Box"), ("spherical", "Spherical"), ("cylindrical", "Cylindrical"), ("planar", "Planar")):
+            self.mat_proj.addItem(name, key)
+        self.mat_proj.setToolTip("Box: from six sides, no seam. The others follow the present view: turn the molecule first.")
         self.mat_size = QtWidgets.QSlider(Horizontal)
         self.mat_size.setRange(3, 30)
         self.mat_size.setValue(10)
@@ -4689,9 +4761,9 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.mat_light.setToolTip("Soft lights for the whole session. Untick to get your own settings back.")
         self.mat_light.setChecked(bool(MAT and MAT["lit"]))
         self.mat_light.toggled.connect(lambda on: MAT["studio"](on))
-        r = hbox(mk_label("On", "lbl"), seg, mk_label("Pattern size", "lbl"), self.mat_size, self.mat_size_lbl,
-                 mk_label("Detail", "lbl"), self.mat_detail, spacing=10)
-        r.setStretch(3, 1)
+        r = hbox(mk_label("On", "lbl"), seg, mk_label("Projection", "lbl"), self.mat_proj,
+                 mk_label("Size", "lbl"), self.mat_size, self.mat_size_lbl, spacing=10)
+        r.setStretch(5, 1)
         lay.addLayout(r)
         off, wipe, ray = mk_btn("Remove from target"), mk_btn("Remove all"), mk_btn("Ray-trace")
         off.clicked.connect(lambda: self.put_material("none"))
@@ -4700,7 +4772,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         self.mat_tint = QtWidgets.QCheckBox("Tint textures with my colours")
         self.mat_tint.setToolTip("Off: a texture you added keeps the colours of its picture")
         self.mat_tint.toggled.connect(lambda _: self.sync_mat_ui())
-        lay.addLayout(hbox(self.mat_tint, None, self.mat_light, spacing=10))
+        lay.addLayout(hbox(mk_label("Detail", "lbl"), self.mat_detail, self.mat_tint, None, self.mat_light, spacing=10))
         lay.addLayout(hbox(off, wipe, None, ray))
         return w
 
@@ -4816,7 +4888,7 @@ class MolNympheasUI(QtWidgets.QMainWindow):
 
         def work():
             MAT["material"](kind, target, self.mat_rep, self.mat_size.value() / 10,
-                            self.mat_detail.currentData(), "palette" if self.mat_tint.isChecked() else "own")
+                            self.mat_detail.currentData(), "palette" if self.mat_tint.isChecked() else "own", self.mat_proj.currentData())
         try:
             self.busy(work)
         except Exception as e:
@@ -4830,11 +4902,9 @@ class MolNympheasUI(QtWidgets.QMainWindow):
                      f"Ray-trace to see it at its best.")
 
     def ray_view(self):
-        self.say("Ray-tracing…")
-        self.msg.repaint()
-        clock = time.time()
-        self.busy(lambda: cmd.ray(quiet=1))
-        self.say(f"Ray-traced in {time.time() - clock:.1f} s.")
+        """The way PyMOL's own Ray button does it; the picture stays until the view changes."""
+        cmd.do("ray async=1", echo=0)
+        self.say("Ray-tracing: the picture appears in the PyMOL window. It stays until you move the molecule.")
 
     def _panel_render(self):
         w, lay = self._panel()
@@ -5196,13 +5266,20 @@ class MolNympheasUI(QtWidgets.QMainWindow):
         """Quiet periodic check: only touches the list when the session really changed."""
         if not self.isVisible() or self.target.view().isVisible() or self.target.lineEdit().hasFocus():
             return
+        if ENV == "pymol" and self._names_seen == self.pymol_names():
+            return  # counting atoms or listing chains makes PyMOL drop a ray-traced picture; names do not
         self.refresh_targets(quiet=True)
+
+    @staticmethod
+    def pymol_names():
+        return (cmd.get_names("public"), cmd.get_names("public_objects"))
 
     def refresh_targets(self, announce=False, quiet=False):
         current = self.target.currentText() or ("chain A" if ENV == "standalone" else "all")
         names = ["all"]
         try:
             if ENV == "pymol":
+                self._names_seen = self.pymol_names()
                 mats = set(MAT["made"]) if MAT else set()
                 objs = [o for o in cmd.get_names("public_objects") or [] if o not in mats]
                 for n in cmd.get_names("public") or []:
