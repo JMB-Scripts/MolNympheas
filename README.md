@@ -12,6 +12,8 @@ The same channelrhodopsin (PDB 3UG9), coloured in ChimeraX and in PyMOL. These p
 |---|---|
 | <img width="400" alt="3UG9 in ChimeraX with the Royal 1 palette of wesanderson" src="docs/images/share-royal.png" /> | <img width="400" alt="3UG9 in PyMOL with the Klimt palette of MetBrewer" src="docs/images/share-klimt.png" /> |
 
+> 🧪 **Try the beta (6.3.0-beta4):** textures on surfaces and cartoons, and lamps to place around the molecule. [See the pictures and how to try it](https://github.com/JMB-Scripts/MolNympheas/blob/beta-6.3.0/beta/README.md). It runs next to the official version without changing it.
+
 **Contents:** [Features](#-features) · [Installation](#-installation) · [Usage](#-usage) · [Where the palettes come from](#-where-the-palettes-come-from) · [Version history](#version-history)
 
 ## ✨ Features
