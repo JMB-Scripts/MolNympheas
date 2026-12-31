@@ -5615,9 +5615,46 @@ def make_chimerax_materials(kit):
         new.pickable = new.casts_shadows = False
         new.skip_bounds = True
         new.set_geometry(v.reshape(-1, 3).astype(np.float32), n.reshape(-1, 3).astype(np.float32), t.reshape(-1, 3).astype(np.int32))
+        deep = None
+        if big and not clear:
+            line(new, corner, new.triangles, m, d.colors[rows])
+            deep = buried_in(v, m[:, 3, :3], np.linalg.norm(m[:, 0, :3], axis=1), back.reshape(-1, 3))
         x.add_drawing(new)
-        return {"x": x, "d": d, "cover": new, "rows": rows, "each": len(shape), "clear": clear,
+        return {"x": x, "d": d, "cover": new, "rows": rows, "each": len(shape), "clear": clear, "deep": deep,
                 "colours": np.repeat(d.colors[rows], len(corner), axis=0)}
+
+    INSIDE = .45  # where the front of the view cuts a sphere: a plain, darker shade of its colour
+
+    def line(new, corner, t, m, colours):
+        """A plain lining inside the spheres. Only a cut shows it."""
+        inner = Drawing("inside " + new.name)
+        inner.pickable = inner.casts_shadows = inner.use_lighting = False
+        inner.skip_bounds = True
+        v = np.einsum("vk,mkj->mvj", corner * .985, m[:, :3, :3]) + m[:, None, 3, :3]
+        v = v.reshape(-1, 3).astype(np.float32)
+        inner.set_geometry(v, new.normals, t)
+        plain = np.repeat(colours, len(corner), axis=0)
+        plain[:, :3] = plain[:, :3] * INSIDE + .5
+        inner.vertex_colors = plain
+        new.add_drawing(inner)
+
+    def buried_in(v, centres, sizes, back):
+        """The points of each sphere well inside another one, with all the triangles around them. v: spheres x points x 3."""
+        from scipy.spatial import cKDTree
+        pairs = cKDTree(centres).query_pairs(2 * float(sizes.max()), output_type="ndarray")
+        pairs = np.concatenate([pairs, pairs[:, ::-1]])
+        pairs = pairs[np.linalg.norm(centres[pairs[:, 0]] - centres[pairs[:, 1]], axis=1) < sizes[pairs].sum(1)]
+        under = np.zeros(v.shape[:2], bool)
+        for k in range(0, len(pairs), 20000):
+            i, j = pairs[k:k + 20000].T
+            gap = v[i] - centres[j][:, None]
+            np.logical_or.at(under, i, np.einsum("ijk,ijk->ij", gap, gap) < (sizes[j][:, None] * .97) ** 2)
+        shown = ~under[:, back].all(2)  # spheres x triangles
+        out = np.ones_like(under)
+        for corner in range(back.shape[1]):
+            for tri, point in enumerate(back[:, corner]):
+                out[:, point] &= ~shown[:, tri]
+        return out.ravel()
 
     def watch(*_):
         """Before each image: a copy must not stay behind when its atoms move, change or go."""
@@ -5697,7 +5734,7 @@ def make_chimerax_materials(kit):
             place, new = c["x"].scene_position, c["cover"]
             p, n = place.transform_points(new.vertices.astype(np.float64)), place.transform_vectors(new.normals.astype(np.float64))
             parts.append((p, n, n, not c["clear"]))
-            handle.append(({"d": new, "colours": c["colours"], "gain": 1.}, None, np.arange(len(p))))
+            handle.append(({"d": new, "colours": c["colours"], "gain": 1., "deep": c["deep"]}, None, np.arange(len(p))))
         return parts, np.array(session().main_view.camera.position.axes()), handle
 
     def dress_again(d, m, gain):
@@ -5727,6 +5764,8 @@ def make_chimerax_materials(kit):
                 lit = kit["tone"](lit, np.full((1, 3), 1 / was["gain"]))
             else:
                 lit = kit["tone"](lit, out[used, :3] / 255.)
+                if was.get("deep") is not None:
+                    lit[was["deep"]] = INSIDE
             out[used, :3] = np.clip(out[used, :3] * (lit / was["gain"]) + .5, 0, 255)
             d.vertex_colors = was["lit"] = out
             was["copy"] = out.copy()

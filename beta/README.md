@@ -65,7 +65,7 @@ One `.molnym` file keeps the 3D scene, the materials and their textures, the lig
   * With the lights on, press **Refresh** after a change typed in the console, and turn them off before you show or hide something.
   * Lines, dots and meshes are not lit.
 * **ChimeraX**
-  * Large spheres cut by the front of the view show a mottled inside when the lights are on.
+  * With the lights on, see-through spheres can look slightly mottled where they are in the shadow of others.
 
 ## Feedback
 Please [open an issue](https://github.com/JMB-Scripts/MolNympheas/issues) with your program, its version, your system and the PDB code.
