@@ -5533,7 +5533,7 @@ def make_chimerax_materials(kit):
                 continue
             for d in ((x._atoms_drawing, x._bonds_drawing) if isinstance(x, AtomicStructure) else
                       (x._pbond_drawing,) if isinstance(x, PseudobondGroup) else ()):
-                if d is not None and d.vertices is not None and len(d.positions) and (d.display or any(c["d"] is d and c["mask"] is not None for c in covers)):
+                if d is not None and d.vertices is not None and len(d.positions) and d.display:
                     out.append((x, d))
         return out
 
@@ -5547,12 +5547,7 @@ def make_chimerax_materials(kit):
         for c in list(covers if some is None else some):
             covers.remove(c)
             try:
-                if c["mask"] and not c["x"].deleted:
-                    now = c["d"].display_positions
-                    if now is c["mask"][1]:
-                        c["d"].display_positions = c["mask"][0]
-                    elif now.all() and not c["d"].display:  # ChimeraX forgot our mask with the old atoms, not that all was hidden
-                        c["d"].display = True
+                c["d"].__dict__.pop("draw_self", None)  # drawn by ChimeraX again
                 if c["cover"].parent is not None:
                     c["cover"].parent.remove_drawing(c["cover"])
             except Exception as e:  # closed meanwhile
@@ -5564,7 +5559,7 @@ def make_chimerax_materials(kit):
         c["cover"].highlighted_triangles_mask = None if mark is None or not mark[c["rows"]].any() else np.repeat(mark[c["rows"]], c["each"])
 
     def cover(x, d):
-        """See-through ones and dashes replace the original, which is hidden. The others are laid over it: it can still be clicked."""
+        """The copies are drawn in place of the original, which stays there for the mouse."""
         shown, alpha = np.array(d.display_positions, bool), d.colors[:, 3]
         balls = d is getattr(x, "_atoms_drawing", None)
         dashes = d is getattr(x, "_pbond_drawing", None)
@@ -5575,15 +5570,13 @@ def make_chimerax_materials(kit):
                 rows = np.flatnonzero(shown & (alpha > 0) & ((alpha < 255) == clear) & (large == big))
                 if len(rows):
                     new.append(copy_of(x, d, rows, balls, dashes, big, clear))
-        new = [c for c in new if c]
-        gone = [c["rows"] for c in new if c["clear"] or dashes]
-        if gone:
-            before = d.display_positions
-            after = before.copy()
-            after[np.concatenate(gone)] = False
-            d.display_positions = after
+        if not new or None in new:  # too many of them
             for c in new:
-                c["mask"] = before, after
+                if c:
+                    x.remove_drawing(c["cover"])
+            return
+        # Under the copy, the original would show its inside, lit by ChimeraX, where the front of the view cuts a stick
+        d.draw_self = lambda renderer, draw_pass: None
         for c in new:
             c["look"] = look_of(d)
             highlight(c)
@@ -5603,7 +5596,7 @@ def make_chimerax_materials(kit):
         if len(rows) * len(shape) > MAX_TRIANGLES * 2:
             print(f"MolNympheas: too many atoms or bonds to light in {x.name}: they keep the lights of ChimeraX")
             return None
-        # flat sides are a little inside the round shape: push them out, or the original would show through
+        # flat sides are a little inside the round shape: push them out
         out = np.ones(3)
         if balls:
             side = np.cross(shape[:, 1] - shape[:, 0], shape[:, 2] - shape[:, 0])
@@ -5623,13 +5616,13 @@ def make_chimerax_materials(kit):
         new.skip_bounds = True
         new.set_geometry(v.reshape(-1, 3).astype(np.float32), n.reshape(-1, 3).astype(np.float32), t.reshape(-1, 3).astype(np.int32))
         x.add_drawing(new)
-        return {"x": x, "d": d, "cover": new, "rows": rows, "each": len(shape), "clear": clear, "mask": None,
+        return {"x": x, "d": d, "cover": new, "rows": rows, "each": len(shape), "clear": clear,
                 "colours": np.repeat(d.colors[rows], len(corner), axis=0)}
 
     def watch(*_):
         """Before each image: a copy must not stay behind when its atoms move, change or go."""
         try:
-            gone = [c for c in covers if c["x"].deleted or not c["d"].display and not c["mask"] or not same_look(look_of(c["d"]), c["look"])]
+            gone = [c for c in covers if c["x"].deleted or not c["d"].display or not same_look(look_of(c["d"]), c["look"])]
             uncover(gone)
             for c in covers:
                 if c["d"].highlighted_positions is not c["marked"]:
@@ -6080,8 +6073,7 @@ HELP = {
              "<li>The lamps turn with the molecule. <b>Place from this view</b> puts them back for the way you look now.</li>"
              + ("<li>In PyMOL, press <b>Refresh</b> after a change typed in the console, and turn the lights off before you show or hide something. "
                 "A .pse saved with the lights on opens lit, as a picture of them: <b>Save session</b> keeps the lamps themselves. Cartoons, surfaces, sticks and spheres are lit; "
-                "lines, dots and meshes stay flat.</li>" if ENV == "pymol" else
-                "<li>In ChimeraX, you cannot click see-through atoms or dashed bonds while the lights are on.</li>") +
+                "lines, dots and meshes stay flat.</li>" if ENV == "pymol" else "") +
              "<li>In the command line: <code>mollights three-point</code>, <code>mollights off</code>.</li></ul>",
     "cmap": "<b>Colormaps</b><p>Takes evenly spaced colours from a scientific colormap. Use the Colours counter to choose how many.</p><ul>"
             "<li><b>Sequential</b>: values that only go up, such as B-factor, pLDDT or residue number.</li>"
